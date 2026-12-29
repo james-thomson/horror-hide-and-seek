@@ -5,11 +5,12 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { OtherPlayer } from '../src/client/otherPlayer';
 import { Prediction } from '../src/client/prediction';
 import { startGameServer } from '../src/server/gameServer';
-import { BETWEEN_ROUNDS, type HouseRoom } from '../src/server/houseRoom';
+import type { HouseRoom } from '../src/server/houseRoom';
 import { HEAD_START, LAIR } from '../src/server/monster';
+import { BETWEEN_ROUNDS } from '../src/server/round';
 import { TimeAllowance } from '../src/server/timeAllowance';
 import { isClear, MAX_SPEED, movePlayer, SPAWNS } from '../src/shared/movement';
-import { isMoveBatch, MAX_PLAYERS, ROOM_NAME, type CrashNoise } from '../src/shared/protocol';
+import { isMoveBatch, LAST_MINUTE, MAX_PLAYERS, ROOM_NAME, type CrashNoise } from '../src/shared/protocol';
 import { HouseState } from '../src/shared/state';
 import { THROWABLES } from '../src/shared/throwables';
 
@@ -191,6 +192,37 @@ describe('the server', () => {
       }
     });
     expect(a.state.monster.x).toBeCloseTo(LAIR.x);
+  });
+
+  it('lets the last one alive win, then puts everyone back at the front door', async () => {
+    const [a, b] = [await join(), await join()];
+    const house = matchMaker.getLocalRoomById(a.roomId) as HouseRoom;
+    const round = house.state.round;
+    house.advance(0.1);
+    expect(house.state.secondsLeft).toBe(0); // two of them are still hiding
+    house.state.players.get(b.sessionId)!.isCaught = true;
+    house.advance(0.1);
+    expect(house.state.secondsLeft).toBe(LAST_MINUTE);
+
+    // Too late to play, so they watch. It would be cheating if a caught player could reload to come back.
+    const late = await join();
+    expect(late.state.players.get(late.sessionId)!.isCaught).toBe(true);
+
+    // Out of the monster's reach.
+    const winner = house.state.players.get(a.sessionId)!;
+    winner.assign({ x: 100, z: 100 });
+    for (let t = 0; t < LAST_MINUTE; t += 0.1) house.advance(0.1);
+    await vi.waitFor(() => expect(b.state.outcome).toBe('survived'));
+    expect(winner.isCaught).toBe(false);
+    // It can't spoil it now.
+    winner.assign(LAIR);
+    for (let t = 0; t < BETWEEN_ROUNDS - 1; t += 0.1) house.advance(0.1);
+    expect(winner.isCaught).toBe(false);
+
+    for (let t = 0; t < 2; t += 0.1) house.advance(0.1);
+    await vi.waitFor(() => expect(b.state.round).toBe(round + 1));
+    expect(b.state.outcome).toBe('playing');
+    for (const { slot, x, isCaught } of b.state.players.values()) expect({ x, isCaught }).toEqual({ x: SPAWNS[slot]!.x, isCaught: false });
   });
 
   it('lets one person at a time hold something, and throw it', async () => {

@@ -2,7 +2,7 @@ import { Client, CloseCode, ErrorCode, MatchMakeError, type Room } from '@colyse
 import type { Vec3 } from '../shared/geometry';
 import type { MoveInput } from '../shared/movement';
 import { ROOM_NAME, UPDATES_PER_SECOND, type CrashNoise } from '../shared/protocol';
-import { HouseState, isShining, type Mood, type TorchMode } from '../shared/state';
+import { HouseState, isShining, type Mood, type Outcome, type TorchMode } from '../shared/state';
 import { pickItem } from '../shared/throwables';
 import { OtherPlayer, type Pose } from './otherPlayer';
 import { Prediction } from './prediction';
@@ -53,6 +53,11 @@ export class Connection {
   onCrash: (noise: CrashNoise) => void = () => undefined;
   isDropped = false;
   isCaught = false;
+  /** You came in too late to play, so you're a ghost until the next round. */
+  isWaiting = false;
+  outcome: Outcome = 'playing';
+  /** Until somebody wins, or 0 if nobody's about to. */
+  secondsLeft = 0;
   torch: TorchMode = 'off';
 
   private readonly others = new Map<string, Other>();
@@ -61,11 +66,15 @@ export class Connection {
   private monsterMood: Mood = 'wandering';
   private readonly prediction: Prediction;
   private sinceSend = 0;
+  private round: number;
 
   private constructor(private readonly room: Room<unknown, HouseState>, state: HouseState) {
     const me = state.players.get(room.sessionId);
     if (!me) throw new Error('Joined, but the server has no player for us');
     this.prediction = new Prediction(me);
+    this.round = state.round;
+    this.isWaiting = me.isCaught;
+    this.isCaught = me.isCaught;
 
     // Not 0, because clocks sometimes get put back while you're playing.
     room.reconnection.minUptime = -Infinity;
@@ -178,10 +187,14 @@ export class Connection {
 
   private receive(state: HouseState): void {
     const now = nowInSeconds();
+    this.outcome = state.outcome as Outcome;
+    this.secondsLeft = state.secondsLeft;
+    const isNewRound = this.round !== state.round;
+    this.round = state.round;
+    if (isNewRound) this.isWaiting = false;
     state.players.forEach((player, id) => {
       if (id === this.room.sessionId) {
         this.prediction.confirm(player, player.lastBatch);
-        const isNewRound = this.isCaught && !player.isCaught;
         const isJustCaught = !this.isCaught && player.isCaught;
         this.isCaught = player.isCaught;
         this.torch = player.torch as TorchMode;

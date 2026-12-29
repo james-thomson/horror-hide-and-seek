@@ -48,7 +48,16 @@ export const ItemState = schema({
 }, 'ItemState');
 export type ItemState = SchemaType<typeof ItemState>;
 
+/** How the round is going, or how it ended: somebody lasted long enough, or it got everyone. */
+export type Outcome = 'playing' | 'survived' | 'caught';
+
 export const HouseState = schema({
+  /** Goes up by one each time everybody goes back to the front door. */
+  round: t.uint32().default(0),
+  /** An Outcome. */
+  outcome: t.string(),
+  /** Whole seconds until somebody wins, or 0 if nobody's about to. */
+  secondsLeft: t.uint8(),
   /** By session id. */
   players: t.map(PlayerState),
   monster: MonsterState,

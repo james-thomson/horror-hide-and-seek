@@ -29,7 +29,7 @@ function listen(level: ScareLevel = 'scary'): { heard: Heard[]; soundscape: Soun
 
 const monsterAt = (x: number, y: number, z: number, mood: Mood = 'wandering'): MonsterView => ({ pose: { x, y, z, yaw: 0 }, mood });
 const moment = (changes: Partial<Moment> = {}): Moment =>
-  ({ you: YOU, yaw: 0, torch: 'off', isCaught: false, monster: null, others: [], ...changes });
+  ({ you: YOU, yaw: 0, torch: 'off', isCaught: false, isLastMinute: false, monster: null, others: [], ...changes });
 
 function play(soundscape: Soundscape, seconds: number, at: (t: number) => Partial<Moment>): void {
   for (let t = 0; t < seconds; t += TICK) soundscape.update(moment(at(t)), TICK);

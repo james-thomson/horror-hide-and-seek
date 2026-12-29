@@ -3,6 +3,7 @@ import { floorY, ROOMS, WALL_THICKNESS, type Room } from '../shared/house';
 import type { Body } from '../shared/light';
 import { groundHeight } from '../shared/movement';
 import type { Mood } from '../shared/state';
+import { SAME_SPOT, type HidingSpot, type HidingSpots } from './hidingSpots';
 import type { Paths } from './paths';
 import {
   canCatch, canSee, chanceOfHearing, directionTo, distanceBetween, secondsToNotice, sightRange, turnBetween,
@@ -20,11 +21,17 @@ export const HEAD_START = 12;
 
 /** Metres a second. A sprinting player is slightly faster than a hunting monster. */
 const SPEED: Record<Mood, number> = { wandering: 1.1, curious: 2, hunting: 3.3 };
+/** At its most furious you can't outrun it, so you have to lose it. */
+const FURIOUS_SPEED: Record<Mood, number> = { wandering: 2.2, curious: 3, hunting: 3.8 };
 /** Radians a second. */
 const TURNING: Record<Mood, number> = { wandering: 3, curious: 5, hunting: 9 };
 
 /** After losing sight of you it guesses right for this long, so ducking round a door isn't enough. */
 const INTUITION = 0.5;
+const FURIOUS_INTUITION = 1.2;
+/** At its most furious it hears this much further, and wastes this much less time standing about. */
+const FURIOUS_HEARING = 1.4;
+const FURIOUS_HURRY = 0.6;
 /** It forgets a glimpse after about this many seconds. */
 const FORGETTING = 3;
 /** How often it plans a new route to something moving. */
@@ -40,6 +47,10 @@ const SEARCH_SPOTS = 3;
 const SEARCH_RADIUS = 3.5;
 /** Rooms it won't come straight back to. */
 const FRESH_IN_MEMORY = 5;
+/** How tempting the rest of the house is, next to a hiding spot of strength 1. */
+const ELSEWHERE = 20;
+/** Seconds before it checks the same hiding spot again. */
+const BETWEEN_CHECKS = 45;
 const ARRIVED = 0.05;
 /** Short enough to follow the stairs. */
 const LONGEST_STRIDE = 0.2;
@@ -54,12 +65,15 @@ interface Pause {
 
 /**
  * The thing in the house. It wanders from room to room until it hears or sees
- * someone. A noise draws it over to search. Seeing you starts a hunt.
+ * someone. A noise draws it over to search. Seeing you starts a hunt. On its
+ * way round it looks in on places people have hidden before.
  */
 export class Monster {
   position: Vec3 = { ...LAIR };
   yaw = Math.PI;
   mood: Mood = 'wandering';
+  /** From 0 to 1. Makes it faster, keener and less patient. */
+  fury = 0;
 
   private asleep = HEAD_START;
   private route: Vec3[] = [];
@@ -73,8 +87,13 @@ export class Monster {
   private lastReach = 0;
   private spotsToSearch = 0;
   private recentRooms: Room[] = [];
+  private age = 0;
+  /** Hiding spots it's looked in, and when. */
+  private readonly checked: { readonly at: Readonly<Vec3>; readonly when: number }[] = [];
 
-  constructor(private readonly paths: Paths, private readonly random: () => number = Math.random) {}
+  constructor(
+    private readonly paths: Paths, private readonly hidingSpots: HidingSpots, private readonly random: () => number = Math.random,
+  ) {}
 
   /** Live a little longer. Returns whoever it caught. */
   update(seconds: number, prey: readonly Prey[]): string[] {
@@ -82,8 +101,11 @@ export class Monster {
       this.asleep -= seconds;
       return [];
     }
+    this.age += seconds;
     this.sinceNoise += seconds;
+    this.hidingSpots.watch(seconds, prey);
     const seen = this.look(seconds, prey);
+    for (const p of seen) this.hidingSpots.found(p);
     this.chooseTarget(seen);
     if (this.target !== null) this.hunt(seconds, seen, prey);
     if (this.pause) this.standStill(seconds);
@@ -95,9 +117,10 @@ export class Monster {
     return caught;
   }
 
-  /** Something made a noise that can be heard up to `reach` metres away. */
-  hear(source: Readonly<Vec3>, reach: number, seconds: number): void {
+  /** Something made a noise that can usually be heard up to `loudness` metres away. */
+  hear(source: Readonly<Vec3>, loudness: number, seconds: number): void {
     if (this.asleep > 0) return;
+    const reach = loudness * this.whenFurious(1, FURIOUS_HEARING);
     if (this.sinceNoise < BETWEEN_NOISES && reach <= this.lastReach) return;
     // It believes its eyes over its ears.
     if (this.target !== null) return;
@@ -147,7 +170,7 @@ export class Monster {
   private hunt(seconds: number, seen: readonly Prey[], prey: readonly Prey[]): void {
     this.sinceSeen = seen.some((p) => p.id === this.target) ? 0 : this.sinceSeen + seconds;
     const target = prey.find((p) => p.id === this.target);
-    if (!target || this.sinceSeen > INTUITION) {
+    if (!target || this.sinceSeen > this.whenFurious(INTUITION, FURIOUS_INTUITION)) {
       // Still hunting: it runs to where you were before it starts to search.
       this.target = null;
       this.spotsToSearch = SEARCH_SPOTS;
@@ -165,12 +188,12 @@ export class Monster {
       this.searchAround();
     } else if (this.spotsToSearch > 0) {
       this.spotsToSearch--;
-      this.pauseFor(1.6 + this.random(), this.yaw, true);
+      this.lookAround(1.6 + this.random());
       this.route = this.paths.find(this.position, this.randomSpotNear(this.position, SEARCH_RADIUS));
     } else {
       this.mood = 'wandering';
-      this.pauseFor(1.5 + this.random() * 2.5, this.yaw, true);
-      this.route = this.paths.find(this.position, this.randomSpotIn(this.chooseRoom()));
+      this.lookAround(1.5 + this.random() * 2.5);
+      this.route = this.paths.find(this.position, this.chooseHidingSpot() ?? this.randomSpotIn(this.chooseRoom()));
     }
   }
 
@@ -179,6 +202,27 @@ export class Monster {
     this.mood = 'curious';
     this.spotsToSearch = SEARCH_SPOTS;
     this.route = [];
+  }
+
+  /** A favourite hiding spot to look in, or null to wander somewhere else. The better it remembers one, the likelier it goes. */
+  private chooseHidingSpot(): Vec3 | null {
+    const choices = this.hidingSpots.favourites.filter((spot) => !this.hasJustChecked(spot));
+    if (choices.length === 0) return null;
+    const elsewhere = this.whenFurious(ELSEWHERE, ELSEWHERE / 2);
+    let pick = this.random() * (elsewhere + choices.reduce((total, spot) => total + spot.strength, 0));
+    const choice = choices.find((spot) => (pick -= spot.strength) < 0);
+    if (!choice) return null;
+    this.checked.push({ at: choice.at, when: this.age });
+    return this.paths.nearest(choice.at);
+  }
+
+  private hasJustChecked(spot: HidingSpot): boolean {
+    return this.checked.some(({ at, when }) => this.age - when < BETWEEN_CHECKS && distanceBetween(at, spot.at) < SAME_SPOT);
+  }
+
+  /** Slides from one to the other as it gets angrier. */
+  private whenFurious(calm: number, furious: number): number {
+    return calm + (furious - calm) * this.fury;
   }
 
   /** Somewhere it hasn't been lately, and more likely somewhere close. */
@@ -206,6 +250,10 @@ export class Monster {
     });
   }
 
+  private lookAround(seconds: number): void {
+    this.pauseFor(seconds * this.whenFurious(1, 1 - FURIOUS_HURRY), this.yaw, true);
+  }
+
   private pauseFor(seconds: number, yaw: number, isLookingAround: boolean): void {
     this.pause = { total: seconds, left: seconds, yaw, isLookingAround };
   }
@@ -219,7 +267,7 @@ export class Monster {
   }
 
   private walk(seconds: number): void {
-    let distance = SPEED[this.mood] * seconds;
+    let distance = this.whenFurious(SPEED[this.mood], FURIOUS_SPEED[this.mood]) * seconds;
     this.turnTowards(directionTo(this.position, this.route[0]!), seconds);
     while (distance > 0 && this.route.length > 0) {
       const next = this.route[0]!;

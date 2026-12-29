@@ -1,5 +1,6 @@
 import { clamp } from '../shared/geometry';
 import type { MoveInput } from '../shared/movement';
+import { MouseGlitches } from './mouseGlitches';
 
 /** How far a thumb travels from first touch to a full sprint, in CSS pixels. */
 const STICK_REACH = 62;
@@ -36,6 +37,7 @@ export class Controls {
   private stick: Stick | null = null;
   private looking: { pointer: number; x: number; y: number } | null = null;
   private push = { right: 0, forward: 0 };
+  private readonly glitches = new MouseGlitches();
   private readonly keys = new Set<string>();
   private readonly base: HTMLElement;
   private readonly knob: HTMLElement;
@@ -147,7 +149,8 @@ export class Controls {
   private readonly onMove = (e: PointerEvent): void => {
     if (!this.enabled) return;
     if (e.pointerType === 'mouse') {
-      if (document.pointerLockElement === this.surface) this.look(e.movementX, e.movementY, MOUSE_LOOK);
+      if (document.pointerLockElement !== this.surface || this.glitches.isGlitch(e.movementX, e.movementY)) return;
+      this.look(e.movementX, e.movementY, MOUSE_LOOK);
       return;
     }
     if (e.pointerId === this.stick?.pointer) this.moveStick(e);
@@ -194,6 +197,17 @@ export class Controls {
 }
 
 export function lockMouse(surface: HTMLElement): void {
-  // Browsers refuse a new lock for a second or so after Escape. The next click works.
-  Promise.resolve(surface.requestPointerLock()).catch(() => undefined);
+  void lock(surface);
+}
+
+async function lock(surface: HTMLElement): Promise<void> {
+  try {
+    // Straight from the mouse, because Windows' own adjustments can make the view jump.
+    await surface.requestPointerLock({ unadjustedMovement: true });
+  } catch (error) {
+    // Browsers refuse a new lock for a second or so after Escape. The next click works.
+    if (!(error instanceof DOMException) || error.name !== 'NotSupportedError') return;
+    // This computer can't do that, so take the ordinary kind.
+    await Promise.resolve(surface.requestPointerLock()).catch(() => undefined);
+  }
 }

@@ -8,6 +8,8 @@ import type { Vec3 } from './geometry';
 export const ROOM_NAME = 'house';
 export const MAX_PLAYERS = 4;
 export const UPDATES_PER_SECOND = 30;
+/** How many seconds the last one alive has to survive. The monster gets worse all the while. */
+export const LAST_MINUTE = 60;
 /** How long a dropped player's place is kept. */
 export const RECONNECT_SECONDS = 15;
 
