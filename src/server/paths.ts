@@ -10,7 +10,7 @@ import * as recastGenerators from '@recast-navigation/generators';
 import { boundsOf, SOLID_FURNITURE } from '../shared/furniture';
 import type { Box, Vec3 } from '../shared/geometry';
 import {
-  CEILING_HEIGHT, floorY, HOUSE, STAIRS, STOREY_HEIGHT, STRUCTURE_BLOCKERS, STRUCTURE_OCCLUDERS, UPPER_SLABS,
+  CEILING_HEIGHT, floorY, FLOORS, STRUCTURE_BLOCKERS, STRUCTURE_OCCLUDERS,
 } from '../shared/house';
 import { PLAYER_HEIGHT } from '../shared/movement';
 
@@ -20,23 +20,12 @@ const cells = (metres: number): number => Math.round(metres / CELL);
 /** As slim as a player, so anywhere you can go, it can follow. */
 const MONSTER_RADIUS = 0.25;
 
-const GROUND: Box = { ...HOUSE, y0: -0.1, y1: 0 };
-
-const STAIR_TREADS: readonly Box[] = Array.from({ length: STAIRS.steps }, (_, i) => {
-  const depth = (STAIRS.z1 - STAIRS.z0) / STAIRS.steps;
-  const top = ((i + 1) / STAIRS.steps) * STOREY_HEIGHT;
-  return {
-    x0: STAIRS.x0, x1: STAIRS.x1, y0: top - 0.1, y1: top,
-    z0: STAIRS.z0 + i * depth, z1: STAIRS.z0 + (i + 1) * depth,
-  };
-});
-
 /** Stretched to the ceiling, so it can't plan a route across the tabletops. */
 const TALL_FURNITURE: readonly Box[] = SOLID_FURNITURE.map((item) =>
   ({ ...boundsOf(item), y1: floorY(item.floor) + CEILING_HEIGHT }));
 
 const SOLIDS: readonly Box[] =
-  [GROUND, ...UPPER_SLABS, ...STAIR_TREADS, ...STRUCTURE_BLOCKERS, ...STRUCTURE_OCCLUDERS, ...TALL_FURNITURE];
+  [...FLOORS, ...STRUCTURE_BLOCKERS, ...STRUCTURE_OCCLUDERS, ...TALL_FURNITURE];
 
 /** How far from a spot to look for the nearest floor. Less than a storey, so it stays on the same one. */
 const NEARBY = { x: 1.5, y: 1.2, z: 1.5 };

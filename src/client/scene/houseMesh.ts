@@ -6,7 +6,7 @@ import {
   STAIR_PANEL, stairHeight, STAIRS, STOREY_HEIGHT, WALL_THICKNESS, wallPieces, WALLS,
   type Opening, type Room, type Wall,
 } from '../../shared/house';
-import { skylightAt } from './bakedLight';
+import { skylightAt } from '../../shared/light';
 import { ROOM_FINISH } from './materials';
 import { SurfaceBuilder, vec, type Side } from './surfaceBuilder';
 

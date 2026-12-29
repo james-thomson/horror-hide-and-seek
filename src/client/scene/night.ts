@@ -14,9 +14,9 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import type { Scene } from '@babylonjs/core/scene';
 import { boxOnWall, floorY, HOUSE, STRUCTURE_OCCLUDERS, WALLS, type Opening, type Wall } from '../../shared/house';
+import { MOON_DIRECTION } from '../../shared/light';
 
-/** The moon hangs over the front-left of the house, so it shines into those rooms only. */
-const MOON_DIRECTION = new Vector3(0.52, -0.6, 0.72).normalize();
+const MOONBEAM = new Vector3(MOON_DIRECTION.x, MOON_DIRECTION.y, MOON_DIRECTION.z).normalize();
 const MOONLIGHT = new Color3(0.62, 0.74, 1);
 const SHADOW_MAP_SIZE = 2048;
 
@@ -34,12 +34,12 @@ export function createNight(scene: Scene): Night {
   glow.specular = Color3.Black();
   glow.intensity = 1.05;
 
-  const moon = new DirectionalLight('moon', MOON_DIRECTION, scene);
+  const moon = new DirectionalLight('moon', MOONBEAM, scene);
   moon.diffuse = MOONLIGHT;
   moon.specular = MOONLIGHT;
   moon.intensity = 2.6;
   const centre = new Vector3((HOUSE.x0 + HOUSE.x1) / 2, 2.7, (HOUSE.z0 + HOUSE.z1) / 2);
-  moon.position = centre.subtract(MOON_DIRECTION.scale(20));
+  moon.position = centre.subtract(MOONBEAM.scale(20));
 
   const eyes = new PointLight('eyes', Vector3.Zero(), scene);
   eyes.diffuse = new Color3(0.5, 0.52, 0.56);

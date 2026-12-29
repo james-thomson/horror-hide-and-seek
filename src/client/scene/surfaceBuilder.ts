@@ -3,7 +3,7 @@ import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData';
 import type { Scene } from '@babylonjs/core/scene';
 import { clamp, type Box, type Vec3 } from '../../shared/geometry';
 import { createFinish, FINISHES, type FinishId } from './materials';
-import type { LightAt } from './bakedLight';
+import type { LightAt } from '../../shared/light';
 
 /** Lighting is worked out at each corner of a grid this fine, in metres. */
 const GRID = 0.4;

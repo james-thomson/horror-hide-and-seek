@@ -1,14 +1,15 @@
 import type { Vec3 } from '../shared/geometry';
 import { floorY, ROOMS, WALL_THICKNESS, type Room } from '../shared/house';
+import type { Body } from '../shared/light';
 import { groundHeight } from '../shared/movement';
 import type { Mood } from '../shared/state';
 import type { Paths } from './paths';
 import {
-  canCatch, canSee, chanceOfHearing, directionTo, distanceBetween, secondsToNotice, turnBetween,
+  canCatch, canSee, chanceOfHearing, directionTo, distanceBetween, secondsToNotice, sightRange, turnBetween,
 } from './senses';
 
 /** Somebody it could catch. */
-export interface Prey extends Readonly<Vec3> {
+export interface Prey extends Body {
   readonly id: string;
 }
 
@@ -28,7 +29,7 @@ const INTUITION = 0.5;
 const FORGETTING = 3;
 /** How often it plans a new route to something moving. */
 const REPLAN = 0.15;
-/** Footsteps are a stream of tiny noises. It reacts to them at most this often. */
+/** Footsteps are a stream of tiny noises. It reacts at most this often, unless it hears something louder. */
 const BETWEEN_NOISES = 0.6;
 /** How wrong it is about where a noise came from, for each metre away. */
 const MISJUDGE = 0.2;
@@ -69,6 +70,7 @@ export class Monster {
   private sinceSeen = 0;
   private sinceRoute = 0;
   private sinceNoise = BETWEEN_NOISES;
+  private lastReach = 0;
   private spotsToSearch = 0;
   private recentRooms: Room[] = [];
 
@@ -95,12 +97,14 @@ export class Monster {
 
   /** Something made a noise that can be heard up to `reach` metres away. */
   hear(source: Readonly<Vec3>, reach: number, seconds: number): void {
-    if (this.asleep > 0 || this.sinceNoise < BETWEEN_NOISES) return;
+    if (this.asleep > 0) return;
+    if (this.sinceNoise < BETWEEN_NOISES && reach <= this.lastReach) return;
     // It believes its eyes over its ears.
     if (this.target !== null) return;
     if (this.random() >= chanceOfHearing(this.position, source, reach, seconds)) return;
 
     this.sinceNoise = 0;
+    this.lastReach = reach;
     const error = distanceBetween(this.position, source) * MISJUDGE;
     const goal = this.randomSpotNear(source, error);
     if (this.mood === 'wandering') {
@@ -116,11 +120,12 @@ export class Monster {
 
   private look(seconds: number, prey: readonly Prey[]): Prey[] {
     for (const id of this.noticed.keys()) if (!prey.some((p) => p.id === id)) this.noticed.delete(id);
+    const isHunting = this.mood === 'hunting';
     return prey.filter((p) => {
       const before = this.noticed.get(p.id) ?? 0;
-      const isVisible = canSee(this.position, this.yaw, p, this.mood === 'hunting');
+      const isVisible = canSee(this.position, this.yaw, p, isHunting);
       const change = isVisible
-        ? seconds / Math.max(seconds, secondsToNotice(distanceBetween(this.position, p)))
+        ? seconds / Math.max(seconds, secondsToNotice(distanceBetween(this.position, p), sightRange(p, isHunting)))
         : -seconds / FORGETTING;
       const now = Math.min(1, Math.max(0, before + change));
       this.noticed.set(p.id, now);

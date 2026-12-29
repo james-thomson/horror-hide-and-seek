@@ -27,6 +27,9 @@ interface Stick {
 export class Controls {
   yaw = 0;
   pitch = 0;
+  isCrouched = false;
+  /** Called when you press to grab or throw. */
+  onHand: () => void = () => undefined;
 
   private stick: Stick | null = null;
   private looking: { pointer: number; x: number; y: number } | null = null;
@@ -36,7 +39,12 @@ export class Controls {
   private readonly knob: HTMLElement;
   private enabled = false;
 
-  constructor(private readonly surface: HTMLElement, stickElement: HTMLElement) {
+  constructor(
+    private readonly surface: HTMLElement,
+    stickElement: HTMLElement,
+    private readonly crouchButton: HTMLElement,
+    handButton: HTMLElement,
+  ) {
     this.base = stickElement;
     this.knob = stickElement.firstElementChild as HTMLElement;
     surface.addEventListener('pointerdown', this.onDown);
@@ -44,7 +52,10 @@ export class Controls {
     surface.addEventListener('pointerup', this.onUp);
     surface.addEventListener('pointercancel', this.onUp);
     surface.addEventListener('contextmenu', (e) => e.preventDefault());
-    window.addEventListener('keydown', (e) => { if (this.enabled) this.keys.add(e.code); });
+    // Not 'click', which a second finger doesn't trigger while the first is still walking.
+    this.onPress(crouchButton, () => this.crouch(!this.isCrouched));
+    this.onPress(handButton, () => this.onHand());
+    window.addEventListener('keydown', this.onKey);
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.release());
     document.addEventListener('visibilitychange', () => this.release());
@@ -52,6 +63,11 @@ export class Controls {
 
   start(): void {
     this.enabled = true;
+  }
+
+  crouch(isCrouched: boolean): void {
+    this.isCrouched = isCrouched;
+    this.crouchButton.setAttribute('aria-pressed', String(isCrouched));
   }
 
   /** Turn to look this way, straight ahead. */
@@ -65,12 +81,29 @@ export class Controls {
     this.release();
   }
 
+  private onPress(button: HTMLElement, action: () => void): void {
+    button.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      if (this.enabled) action();
+    });
+    button.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  private readonly onKey = (e: KeyboardEvent): void => {
+    if (!this.enabled) return;
+    this.keys.add(e.code);
+    if (e.repeat) return;
+    if (e.code === 'KeyC') this.crouch(!this.isCrouched);
+    if (e.code === 'KeyE') this.onHand();
+  };
+
   read(): MoveInput {
     const keys = this.readKeys();
     return {
       right: keys.right || this.push.right,
       forward: keys.forward || this.push.forward,
       yaw: this.yaw,
+      isCrouched: this.isCrouched,
     };
   }
 
@@ -80,7 +113,7 @@ export class Controls {
     const forward = held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown');
     if (right === 0 && forward === 0) return { right: 0, forward: 0 };
     const push = held('ShiftLeft', 'ShiftRight') ? KEY_PUSH.run
-      : held('KeyC', 'AltLeft') ? KEY_PUSH.creep
+      : held('KeyX') ? KEY_PUSH.creep
       : KEY_PUSH.walk;
     const scale = push / Math.hypot(right, forward);
     return { right: right * scale, forward: forward * scale };
@@ -90,6 +123,7 @@ export class Controls {
     if (!this.enabled) return;
     if (e.pointerType === 'mouse') {
       if (document.pointerLockElement !== this.surface) lockMouse(this.surface);
+      else if (e.button === 0) this.onHand();
       return;
     }
     e.preventDefault();

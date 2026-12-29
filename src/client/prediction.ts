@@ -14,7 +14,7 @@ export class Prediction {
   private unsent: Step[] = [];
   private unconfirmed: MoveBatch[] = [];
   private lastId = 0;
-  private lastYaw: number | null = null;
+  private lastPose: { readonly yaw: number; readonly isCrouched: boolean } | null = null;
 
   constructor(start: Readonly<Vec3>) {
     this.position = { ...start };
@@ -22,16 +22,17 @@ export class Prediction {
 
   step(input: MoveInput, seconds: number): void {
     if (input.right === 0 && input.forward === 0) return;
-    this.unsent.push({ right: input.right, forward: input.forward, yaw: input.yaw, seconds });
+    this.unsent.push({ right: input.right, forward: input.forward, yaw: input.yaw, isCrouched: input.isCrouched, seconds });
     this.position = movePlayer(this.position, input, seconds);
   }
 
   /** The next batch to send, or null if nothing has changed. */
-  takeBatch(yaw: number): MoveBatch | null {
-    if (this.unsent.length === 0 && yaw === this.lastYaw) return null;
-    const batch = { id: ++this.lastId, yaw, steps: this.unsent };
+  takeBatch(yaw: number, isCrouched: boolean): MoveBatch | null {
+    const isSamePose = yaw === this.lastPose?.yaw && isCrouched === this.lastPose.isCrouched;
+    if (this.unsent.length === 0 && isSamePose) return null;
+    const batch = { id: ++this.lastId, yaw, isCrouched, steps: this.unsent };
     this.unsent = [];
-    this.lastYaw = yaw;
+    this.lastPose = { yaw, isCrouched };
     this.unconfirmed.push(batch);
     return batch;
   }
@@ -49,6 +50,6 @@ export class Prediction {
   forgetUnconfirmed(): void {
     this.unconfirmed = [];
     this.unsent = [];
-    this.lastYaw = null;
+    this.lastPose = null;
   }
 }

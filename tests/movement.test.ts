@@ -7,7 +7,7 @@ const FRAME = 1 / 60;
 const walk = (from: Vec3, yaw: number, seconds: number, push = 1): Vec3 => {
   let position = from;
   for (let t = 0; t < seconds; t += FRAME) {
-    position = movePlayer(position, { right: 0, forward: push, yaw }, FRAME);
+    position = movePlayer(position, { right: 0, forward: push, yaw, isCrouched: false }, FRAME);
   }
   return position;
 };
@@ -24,6 +24,13 @@ describe('movement', () => {
     expect(speedForPush(5)).toBe(MAX_SPEED);
   });
 
+  it('is slower when crouched', () => {
+    const go = (isCrouched: boolean): number =>
+      movePlayer(SPAWN, { right: 0, forward: 1, yaw: 0, isCrouched }, 0.2).z - SPAWN.z;
+    expect(go(true)).toBeGreaterThan(0);
+    expect(go(true)).toBeLessThan(go(false) / 2);
+  });
+
   it('climbs the stairs and comes back down', () => {
     const top = walk({ x: 7.35, y: 0, z: 1.4 }, 0, 1.45);
     expect(top.y).toBeCloseTo(STOREY_HEIGHT);
@@ -34,7 +41,7 @@ describe('movement', () => {
 
   it('never lets you into a wall, even on one very slow frame', () => {
     for (let yaw = 0; yaw < Math.PI * 2; yaw += 0.1) {
-      const p = movePlayer(SPAWN, { right: 0, forward: 1, yaw }, 2);
+      const p = movePlayer(SPAWN, { right: 0, forward: 1, yaw, isCrouched: false }, 2);
       expect(isClear(p)).toBe(true);
       expect(p.x > 0 && p.x < 14 && p.z > 0 && p.z < 12).toBe(true);
     }

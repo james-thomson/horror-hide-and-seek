@@ -1,11 +1,12 @@
 import { CloseCode, Room, type Client } from '@colyseus/core';
 import { floorY } from '../shared/house';
 import { movePlayer, SPAWNS } from '../shared/movement';
-import { isMoveBatch, MAX_PLAYERS, RECONNECT_SECONDS, UPDATES_PER_SECOND } from '../shared/protocol';
+import { isGrab, isMoveBatch, isThrow, MAX_PLAYERS, RECONNECT_SECONDS, UPDATES_PER_SECOND } from '../shared/protocol';
 import { HouseState, PlayerState } from '../shared/state';
+import { Items } from './items';
 import { Monster } from './monster';
 import { Paths } from './paths';
-import { noiseReach } from './senses';
+import { CRASH_LASTS, crashReach, noiseReach } from './senses';
 import { TimeAllowance } from './timeAllowance';
 
 /** How long everyone sees that they've all been caught before the next round. */
@@ -31,6 +32,7 @@ export class HouseRoom extends Room<{ state: HouseState }> {
   private readonly allowances = new Map<string, TimeAllowance>();
   /** Seconds until the monster can notice each new arrival. */
   private readonly arriving = new Map<string, number>();
+  private readonly items = new Items(this.state.items);
   private paths!: Paths;
   private monster!: Monster;
   private untilNextRound = BETWEEN_ROUNDS;
@@ -40,6 +42,14 @@ export class HouseRoom extends Room<{ state: HouseState }> {
     this.startRound();
     this.setSimulationInterval((ms) => this.advance(Math.min(LONGEST_TICK, ms / 1000)), 1000 / UPDATES_PER_SECOND);
     this.onMessage('move', (client, message: unknown) => this.move(client, message));
+    this.onMessage('grab', (client, message: unknown) => {
+      const player = this.state.players.get(client.sessionId);
+      if (player && !player.isCaught && isGrab(message)) this.items.grab(client.sessionId, player, message.item);
+    });
+    this.onMessage('throw', (client, message: unknown) => {
+      const player = this.state.players.get(client.sessionId);
+      if (player && isThrow(message)) this.items.throw(client.sessionId, player, message);
+    });
     if (HouseRoom.allowTeleport) {
       this.onMessage('goTo', (client, to: { x: number; floor: 0 | 1; z: number }) => {
         this.state.players.get(client.sessionId)?.assign({ x: to.x, y: floorY(to.floor), z: to.z });
@@ -53,7 +63,7 @@ export class HouseRoom extends Room<{ state: HouseState }> {
     const slot = SPAWNS.findIndex((_, i) => !taken.has(i));
     const spawn = SPAWNS[slot];
     if (!spawn) throw new Error('The house is full');
-    this.state.players.set(client.sessionId, new PlayerState().assign({ slot, ...spawn, yaw: 0, lastBatch: 0, isCaught: false }));
+    this.state.players.set(client.sessionId, new PlayerState().assign({ slot, ...spawn, yaw: 0, isCrouched: false, lastBatch: 0, isCaught: false }));
     this.allowances.set(client.sessionId, new TimeAllowance(nowInSeconds()));
     this.arriving.set(client.sessionId, ARRIVING);
   }
@@ -66,6 +76,8 @@ export class HouseRoom extends Room<{ state: HouseState }> {
   }
 
   override onLeave(client: Client): void {
+    const player = this.state.players.get(client.sessionId);
+    if (player) this.items.drop(client.sessionId, player);
     this.state.players.delete(client.sessionId);
     this.allowances.delete(client.sessionId);
     this.arriving.delete(client.sessionId);
@@ -81,10 +93,17 @@ export class HouseRoom extends Room<{ state: HouseState }> {
       if (left > seconds) this.arriving.set(id, left - seconds);
       else this.arriving.delete(id);
     }
+    for (const { at, impact } of this.items.advance(seconds)) {
+      this.monster.hear(at, crashReach(impact), CRASH_LASTS);
+    }
     const prey = players
       .filter(([id]) => this.canBeNoticed(id))
-      .map(([id, { x, y, z }]) => ({ id, x, y, z }));
-    for (const id of this.monster.update(seconds, prey)) this.state.players.get(id)!.isCaught = true;
+      .map(([id, { x, y, z, isCrouched }]) => ({ id, x, y, z, isCrouched }));
+    for (const id of this.monster.update(seconds, prey)) {
+      const player = this.state.players.get(id)!;
+      player.isCaught = true;
+      this.items.drop(id, player);
+    }
     this.showMonster();
 
     if (!players.every(([, player]) => player.isCaught)) {
@@ -95,13 +114,14 @@ export class HouseRoom extends Room<{ state: HouseState }> {
     if (this.untilNextRound <= 0) this.startRound();
   }
 
-  /** Everyone back to the front door, and the monster back to its lair. */
+  /** Everyone back to the front door, the monster back to its lair, and everything back in its place. */
   private startRound(): void {
     this.untilNextRound = BETWEEN_ROUNDS;
     this.monster = new Monster(this.paths);
     this.showMonster();
+    this.items.tidy();
     for (const player of this.state.players.values()) {
-      player.assign({ ...SPAWNS[player.slot]!, isCaught: false });
+      player.assign({ ...SPAWNS[player.slot]!, isCrouched: false, isCaught: false });
     }
   }
 
@@ -127,7 +147,7 @@ export class HouseRoom extends Room<{ state: HouseState }> {
       distance += Math.hypot(next.x - position.x, next.z - position.z);
       position = next;
     }
-    player.assign({ ...position, yaw: message.yaw, lastBatch: message.id });
+    player.assign({ ...position, yaw: message.yaw, isCrouched: message.isCrouched, lastBatch: message.id });
     // Timed by the phone's steps, so a Wi-Fi hiccup that bunches them up doesn't sound like a sprint.
     if (seconds > 0 && this.canBeNoticed(client.sessionId)) {
       this.monster.hear(position, noiseReach(distance / seconds), seconds);

@@ -11,9 +11,10 @@ import { TimeAllowance } from '../src/server/timeAllowance';
 import { isClear, MAX_SPEED, movePlayer, SPAWNS } from '../src/shared/movement';
 import { isMoveBatch, MAX_PLAYERS, ROOM_NAME } from '../src/shared/protocol';
 import { HouseState } from '../src/shared/state';
+import { THROWABLES } from '../src/shared/throwables';
 
 const FRAME = 1 / 60;
-const forward = { right: 0, forward: 1, yaw: 0.3 };
+const forward = { right: 0, forward: 1, yaw: 0.3, isCrouched: false };
 
 describe('starting places', () => {
   it('has a clear one for everybody, none on top of another', () => {
@@ -26,18 +27,18 @@ describe('starting places', () => {
 });
 
 describe('checking moves', () => {
-  const step = { right: 0, forward: 1, yaw: 0, seconds: FRAME };
+  const step = { right: 0, forward: 1, yaw: 0, isCrouched: false, seconds: FRAME };
 
   it('accepts real ones', () => {
-    expect(isMoveBatch({ id: 1, yaw: 0, steps: [step] })).toBe(true);
-    expect(isMoveBatch({ id: 1, yaw: 0, steps: [] })).toBe(true);
+    expect(isMoveBatch({ id: 1, yaw: 0, isCrouched: false, steps: [step] })).toBe(true);
+    expect(isMoveBatch({ id: 1, yaw: 0, isCrouched: false, steps: [] })).toBe(true);
   });
 
   it.each([
-    null, 'hello', {}, { id: 1, yaw: 0 }, { id: -1, yaw: 0, steps: [] }, { id: 1, yaw: NaN, steps: [] },
-    { id: 1, yaw: 0, steps: [null] }, { id: 1, yaw: 0, steps: [{ ...step, seconds: -1 }] },
-    { id: 1, yaw: 0, steps: [{ ...step, seconds: 60 }] }, { id: 1, yaw: 0, steps: [{ ...step, forward: Infinity }] },
-    { id: 1, yaw: 0, steps: Array(1000).fill(step) },
+    null, 'hello', {}, { id: 1, yaw: 0, isCrouched: false }, { id: -1, yaw: 0, isCrouched: false, steps: [] }, { id: 1, yaw: NaN, isCrouched: false, steps: [] },
+    { id: 1, yaw: 0, isCrouched: false, steps: [null] }, { id: 1, yaw: 0, steps: [] }, { id: 1, yaw: 0, isCrouched: false, steps: [{ ...step, seconds: -1 }] },
+    { id: 1, yaw: 0, isCrouched: false, steps: [{ ...step, seconds: 60 }] }, { id: 1, yaw: 0, isCrouched: false, steps: [{ ...step, forward: Infinity }] },
+    { id: 1, yaw: 0, isCrouched: false, steps: Array(1000).fill(step) },
   ])('refuses %j', (message) => {
     expect(isMoveBatch(message)).toBe(false);
   });
@@ -56,9 +57,9 @@ describe('moving before the server answers', () => {
     const me = new Prediction(SPAWNS[0]!);
     let server = { ...SPAWNS[0]! };
     for (let i = 0; i < 4; i++) me.step(forward, FRAME);
-    const first = me.takeBatch(0)!;
+    const first = me.takeBatch(0, false)!;
     for (let i = 0; i < 4; i++) me.step(forward, FRAME);
-    me.takeBatch(0);
+    me.takeBatch(0, false);
     me.step(forward, FRAME);
     const before = { ...me.position };
     for (const s of first.steps) server = movePlayer(server, s, s.seconds);
@@ -69,17 +70,17 @@ describe('moving before the server answers', () => {
   it('goes where the server says when they disagree', () => {
     const me = new Prediction(SPAWNS[0]!);
     me.step(forward, FRAME);
-    const batch = me.takeBatch(0)!;
+    const batch = me.takeBatch(0, false)!;
     me.confirm(SPAWNS[1]!, batch.id);
     expect(me.position).toEqual(SPAWNS[1]);
   });
 
   it('sends nothing while you stand still', () => {
     const me = new Prediction(SPAWNS[0]!);
-    expect(me.takeBatch(0)).not.toBeNull();
-    me.step({ right: 0, forward: 0, yaw: 0 }, FRAME);
-    expect(me.takeBatch(0)).toBeNull();
-    expect(me.takeBatch(0.1)).not.toBeNull();
+    expect(me.takeBatch(0, false)).not.toBeNull();
+    me.step({ right: 0, forward: 0, yaw: 0, isCrouched: false }, FRAME);
+    expect(me.takeBatch(0, false)).toBeNull();
+    expect(me.takeBatch(0.1, false)).not.toBeNull();
   });
 });
 
@@ -134,7 +135,7 @@ describe('the server', () => {
     const [a, b] = [await join(), await join()];
     const start = { ...SPAWNS[0]! };
     const steps = Array.from({ length: 10 }, () => ({ ...forward, seconds: FRAME }));
-    a.send('move', { id: 1, yaw: 0.3, steps });
+    a.send('move', { id: 1, yaw: 0.3, isCrouched: false, steps });
     let expected = start;
     for (const s of steps) expected = movePlayer(expected, s, s.seconds);
     await vi.waitFor(() => {
@@ -148,8 +149,8 @@ describe('the server', () => {
   it('ignores nonsense and doesn\'t let anyone speed', async () => {
     const a = await join();
     a.send('move', { id: 'x' });
-    const stride = { right: 1, forward: 0, yaw: 0, seconds: 0.25 };
-    for (let id = 1; id <= 40; id++) a.send('move', { id, yaw: 0, steps: [{ ...stride, right: id % 2 ? 0 : 1, forward: id % 2 }] });
+    const stride = { right: 1, forward: 0, yaw: 0, isCrouched: false, seconds: 0.25 };
+    for (let id = 1; id <= 40; id++) a.send('move', { id, yaw: 0, isCrouched: false, steps: [{ ...stride, right: id % 2 ? 0 : 1, forward: id % 2 }] });
     await vi.waitFor(() => expect(a.state.players.get(a.sessionId)!.lastBatch).toBe(40));
     const me = a.state.players.get(a.sessionId)!;
     expect(Math.hypot(me.x - SPAWNS[0]!.x, me.z - SPAWNS[0]!.z)).toBeLessThan(MAX_SPEED * 1.5);
@@ -176,7 +177,7 @@ describe('the server', () => {
     expect(caught(b.sessionId)).toBe(false);
 
     // Ghosts can still wander about.
-    a.send('move', { id: 1, yaw: 0, steps: [{ ...forward, seconds: 0.2 }] });
+    a.send('move', { id: 1, yaw: 0, isCrouched: false, steps: [{ ...forward, seconds: 0.2 }] });
     await vi.waitFor(() => expect(b.state.players.get(a.sessionId)!.z).toBeGreaterThan(SPAWNS[0]!.z));
 
     for (let t = 0; t < BETWEEN_ROUNDS + 1; t += 0.1) house.advance(0.1);
@@ -192,11 +193,47 @@ describe('the server', () => {
     expect(a.state.monster.x).toBeCloseTo(LAIR.x);
   });
 
+  it('lets one person at a time hold something, and throw it', async () => {
+    const [a, b] = [await join(), await join()];
+    const house = matchMaker.getLocalRoomById(a.roomId) as HouseRoom;
+    const ball = THROWABLES[0]!.start;
+    const item = (): { x: number; z: number; heldBy: string } => b.state.items[0]!;
+
+    a.send('grab', { item: 0 });
+    a.send('grab', { item: 'ball' });
+    a.send('grab', { item: 999 });
+    a.send('move', { id: 1, yaw: 0, isCrouched: true, steps: [] });
+    await vi.waitFor(() => expect(b.state.players.get(a.sessionId)!.isCrouched).toBe(true));
+    expect(item().heldBy).toBe(''); // too far away
+
+    for (const { sessionId } of [a, b]) house.state.players.get(sessionId)!.assign({ x: 6.6, z: 0.6 });
+    a.send('grab', { item: 0 });
+    await vi.waitFor(() => expect(item().heldBy).toBe(a.sessionId));
+    b.send('grab', { item: 0 });
+    b.send('throw', { yaw: 0, pitch: 0 });
+    a.send('throw', { yaw: 'left', pitch: 0 });
+    a.send('throw', { yaw: 0, pitch: 0 });
+    await vi.waitFor(() => {
+      expect(item().heldBy).toBe('');
+      expect(item().z).toBeGreaterThan(ball.z + 2);
+    });
+  });
+
+  it('drops what you\'re holding when you leave', async () => {
+    const [a, b] = [await join(), await join()];
+    const house = matchMaker.getLocalRoomById(a.roomId) as HouseRoom;
+    house.state.players.get(a.sessionId)!.assign({ x: 0.8, z: 2.8 });
+    a.send('grab', { item: 2 });
+    await vi.waitFor(() => expect(b.state.items[2]!.heldBy).toBe(a.sessionId));
+    await a.leave();
+    await vi.waitFor(() => expect(b.state.items[2]!.heldBy).toBe(''));
+  });
+
   it('keeps your place when the connection drops', async () => {
     const a = await join();
     const watcher = await join();
     a.reconnection.minUptime = -Infinity;
-    a.send('move', { id: 7, yaw: 1, steps: [{ ...forward, seconds: 0.2 }] });
+    a.send('move', { id: 7, yaw: 1, isCrouched: false, steps: [{ ...forward, seconds: 0.2 }] });
     await vi.waitFor(() => expect(a.state.players.get(a.sessionId)!.lastBatch).toBe(7));
     const { x, z } = a.state.players.get(a.sessionId)!;
     const reconnected = new Promise<void>((done) => a.onReconnect(done));

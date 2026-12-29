@@ -13,7 +13,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { Scene } from '@babylonjs/core/scene';
 import { boundsOf, FURNITURE, isModel, type ModelId, type Placement } from '../../shared/furniture';
 import { floorY } from '../../shared/house';
-import { skylightAround } from './bakedLight';
+import { skylightAround } from '../../shared/light';
 import { LIGHT_COUNT } from './materials';
 
 /** The toy-like Kenney models are far too cheerful for this house. */
