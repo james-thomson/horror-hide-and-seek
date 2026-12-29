@@ -3,6 +3,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import type { Scene } from '@babylonjs/core/scene';
 import type { RoomId } from '../../shared/house';
+import { catchTorchlight } from './torchlight';
 
 interface Finish {
   /** File name in public/textures, without the -diffuse/-normal ending. */
@@ -73,6 +74,7 @@ export function createFinish(id: FinishId, scene: Scene): StandardMaterial {
   const shine = finish.shine ?? 0.03;
   material.specularColor = new Color3(shine, shine, shine);
   material.specularPower = 24;
+  catchTorchlight(material, 'vertices');
   if (finish.texture) {
     material.diffuseTexture = new Texture(`textures/${finish.texture}-diffuse.webp`, scene);
     if (finish.bumpy) {

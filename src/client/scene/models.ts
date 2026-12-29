@@ -15,6 +15,7 @@ import { boundsOf, FURNITURE, isModel, type ModelId, type Placement } from '../.
 import { floorY } from '../../shared/house';
 import { skylightAround } from '../../shared/light';
 import { LIGHT_COUNT } from './materials';
+import { catchTorchlight } from './torchlight';
 
 /** The toy-like Kenney models are far too cheerful for this house. */
 const GLOOM = 0.45;
@@ -27,6 +28,7 @@ function simplify(source: Material | null, scene: Scene, gloom: number): Standar
   material.maxSimultaneousLights = LIGHT_COUNT;
   material.specularColor = new Color3(0.06, 0.06, 0.06);
   material.specularPower = 24;
+  catchTorchlight(material, 'vertices');
   if (source instanceof PBRMaterial) {
     const colour = source.albedoColor.toGammaSpace();
     material.diffuseColor = colour.scale(gloom);

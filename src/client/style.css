@@ -39,12 +39,21 @@ html, body {
   background: radial-gradient(ellipse at center, transparent 45%, rgb(0 0 0 / 0.62) 100%);
 }
 
+/* What you see once it's got you: nothing. */
+#blackout {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: #000;
+  opacity: 0;
+}
+
 #cover {
   position: fixed;
   inset: 0;
   overflow: auto;
   display: grid;
-  align-content: center;
+  align-content: safe center;
   justify-items: start;
   gap: 1.1rem;
   padding: max(1.25rem, env(safe-area-inset-top)) max(8vw, env(safe-area-inset-left));
@@ -60,6 +69,7 @@ h1 {
   letter-spacing: -0.02em;
 }
 
+#cover > div { display: grid; justify-items: start; gap: 1.1rem; min-width: 0; }
 #cover p { margin: 0; max-width: 36ch; color: var(--quiet); }
 #cover #problem { color: #f0a49a; }
 .for-touch { display: none; }
@@ -84,7 +94,19 @@ button {
 #start:not(:disabled):hover { background: #962225; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 
-label { display: flex; align-items: center; gap: 0.8rem; color: var(--quiet); }
+label { display: flex; max-width: 100%; align-items: center; gap: 0.8rem; color: var(--quiet); }
+select {
+  font: inherit;
+  flex: 1;
+  min-width: 0;
+  max-width: 24rem;
+  min-height: 2.6rem;
+  padding: 0 0.6rem;
+  border: 1px solid rgb(217 221 230 / 0.35);
+  border-radius: 3px;
+  background: var(--night);
+  color: var(--ink);
+}
 input[type='range'] { width: 11rem; height: 2rem; accent-color: #b9c2d6; }
 
 #leave {
@@ -140,6 +162,7 @@ input[type='range'] { width: 11rem; height: 2rem; accent-color: #b9c2d6; }
   touch-action: none;
 }
 #hand { right: calc(max(1.4rem, env(safe-area-inset-right)) + 100px); }
+#torch { bottom: calc(max(1.4rem, env(safe-area-inset-bottom)) + 100px); }
 .act[aria-pressed='true'] { background: rgb(217 221 230 / 0.8); color: var(--night); }
 .act:active { border-color: var(--ink); }
 .act kbd { font: 0.75rem ui-monospace, monospace; opacity: 0.7; }
@@ -208,6 +231,13 @@ input[type='range'] { width: 11rem; height: 2rem; accent-color: #b9c2d6; }
   font: 12px/1.4 ui-monospace, monospace;
   white-space: pre;
   pointer-events: none;
+}
+
+/* A phone on its side: how to play on the left, choices and start on the right. */
+@media (orientation: landscape) and (max-height: 520px) {
+  #cover { grid-template-columns: 1fr 1fr; column-gap: 2.5rem; align-items: center; }
+  #cover > div { gap: 0.8rem; }
+  #cover p { font-size: 0.95rem; }
 }
 
 #turn { display: none; }

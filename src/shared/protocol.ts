@@ -1,5 +1,7 @@
+import type { Vec3 } from './geometry';
+
 /*
- * What phones send to the server. A phone never says where it is, only how it
+ * What phones send to the server, and the noises it sends back. A phone never says where it is, only how it
  * pushed and for how long. The server works out where that leads.
  */
 
@@ -39,6 +41,19 @@ export interface Throw {
   readonly pitch: number;
 }
 
+/** Switch your torch on or off. */
+export interface TorchSwitch {
+  readonly isOn: boolean;
+}
+
+/** From the server: something thrown just hit something. Only sent if it was hard enough to hear. */
+export interface CrashNoise extends Readonly<Vec3> {
+  /** Its place in THROWABLES. */
+  readonly item: number;
+  /** Metres a second. */
+  readonly impact: number;
+}
+
 /** Plenty for one update on even the fastest screen. */
 const MAX_STEPS = 60;
 const MAX_STEP_SECONDS = 0.25;
@@ -59,6 +74,9 @@ export function isMoveBatch(value: unknown): value is MoveBatch {
 }
 
 export const isGrab = (value: unknown): value is Grab => isObject(value) && Number.isInteger(value['item']);
+
+export const isTorchSwitch = (value: unknown): value is TorchSwitch =>
+  isObject(value) && typeof value['isOn'] === 'boolean';
 
 export const isThrow = (value: unknown): value is Throw =>
   isObject(value) && isNumber(value['yaw']) && isNumber(value['pitch']);

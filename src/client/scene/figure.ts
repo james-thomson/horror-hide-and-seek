@@ -6,6 +6,8 @@ import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
 import { PLAYER_HEIGHT } from '../../shared/movement';
+import type { Vec3 } from '../../shared/geometry';
+import { isShining } from '../../shared/state';
 import type { OtherView } from '../connection';
 import { ease, paint, place, Walker, type Colour } from './walker';
 
@@ -37,6 +39,9 @@ const STRIDE = 2.1;
 const CROUCH = { height: 0.95, hip: 0.3, lean: 0.7, thigh: 1.75, shin: 0.5, swing: 0.4 };
 /** How far it holds something out in front, in radians from straight down. */
 const HOLDING = 1;
+/** Where a torch shines from: to the left, up and forwards, in metres. It points slightly down. */
+const TORCH = { left: 0.2, standing: 1.12, crouched: 0.62, forward: 0.52, arm: 1.2 };
+export const TORCH_DIP = 0.1;
 
 /** Another player: a person in pyjamas, plain enough for a phone to draw three of. */
 export class Figure extends Walker {
@@ -44,9 +49,11 @@ export class Figure extends Walker {
   readonly hand: TransformNode;
   private isCrouched = false;
   private isHolding = false;
+  private isTorchUp = false;
   /** From 0, standing, to 1, crouched. */
   private crouch = 0;
   private reach = 0;
+  private torchReach = 0;
   /** Everything above the hips. */
   private readonly torso: TransformNode;
   private readonly thighs: readonly Mesh[];
@@ -102,16 +109,29 @@ export class Figure extends Walker {
     this.hand.position.set(0, -0.67, 0.04);
   }
 
-  showDoing({ pose, isCrouched, isHolding }: OtherView, seconds: number): void {
+  showDoing({ pose, isCrouched, isHolding, torch }: OtherView, seconds: number): void {
+    this.isTorchUp = isShining(torch);
     this.isCrouched = isCrouched;
     this.isHolding = isHolding;
     this.height = isCrouched ? CROUCH.height : PLAYER_HEIGHT;
     this.show(pose, seconds);
   }
 
+  /** Where their torch is. */
+  static torchAt({ pose, isCrouched }: OtherView): Vec3 {
+    const sin = Math.sin(pose.yaw);
+    const cos = Math.cos(pose.yaw);
+    return {
+      x: pose.x - cos * TORCH.left + sin * TORCH.forward,
+      y: pose.y + (isCrouched ? TORCH.crouched : TORCH.standing),
+      z: pose.z + sin * TORCH.left + cos * TORCH.forward,
+    };
+  }
+
   protected override moveLimbs(angle: number, seconds: number): void {
     this.crouch += ((this.isCrouched ? 1 : 0) - this.crouch) * ease(10, seconds);
     this.reach += ((this.isHolding ? HOLDING : 0) - this.reach) * ease(10, seconds);
+    this.torchReach += ((this.isTorchUp ? TORCH.arm : 0) - this.torchReach) * ease(10, seconds);
     const { crouch } = this;
     const lean = CROUCH.lean * crouch;
     const hip = HIP + (CROUCH.hip - HIP) * crouch;
@@ -126,9 +146,9 @@ export class Figure extends Walker {
     });
     for (const shin of this.shins) shin.rotation.x = (CROUCH.thigh + CROUCH.shin) * crouch;
     this.arms.forEach((arm, i) => {
-      const isCarrying = i === 1;
+      const lifted = i === 1 ? this.reach : this.torchReach;
       // Undo the lean first, so they hang straight down.
-      arm.rotation.x = -lean - (isCarrying ? this.reach : 0) + (i === 0 ? -swing : swing) * 0.52;
+      arm.rotation.x = -lean - lifted + (i === 0 ? -swing : swing) * 0.52;
     });
   }
 }

@@ -30,6 +30,8 @@ export class Controls {
   isCrouched = false;
   /** Called when you press to grab or throw. */
   onHand: () => void = () => undefined;
+  /** Called when you press your torch's switch. */
+  onTorch: () => void = () => undefined;
 
   private stick: Stick | null = null;
   private looking: { pointer: number; x: number; y: number } | null = null;
@@ -44,6 +46,7 @@ export class Controls {
     stickElement: HTMLElement,
     private readonly crouchButton: HTMLElement,
     handButton: HTMLElement,
+    torchButton: HTMLElement,
   ) {
     this.base = stickElement;
     this.knob = stickElement.firstElementChild as HTMLElement;
@@ -55,6 +58,7 @@ export class Controls {
     // Not 'click', which a second finger doesn't trigger while the first is still walking.
     this.onPress(crouchButton, () => this.crouch(!this.isCrouched));
     this.onPress(handButton, () => this.onHand());
+    this.onPress(torchButton, () => this.onTorch());
     window.addEventListener('keydown', this.onKey);
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.release());
@@ -95,6 +99,7 @@ export class Controls {
     if (e.repeat) return;
     if (e.code === 'KeyC') this.crouch(!this.isCrouched);
     if (e.code === 'KeyE') this.onHand();
+    if (e.code === 'KeyF') this.onTorch();
   };
 
   read(): MoveInput {

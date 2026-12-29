@@ -12,6 +12,7 @@ import type { Vec3 } from '../../shared/geometry';
 import { skylightAround } from '../../shared/light';
 import { RADIUS, THROWABLES, type ThrowableKind } from '../../shared/throwables';
 import { LIGHT_COUNT } from './materials';
+import { catchTorchlight } from './torchlight';
 import { ease, paint, place, type Colour } from './walker';
 
 const RUBBER: Colour = [0.42, 0.13, 0.1];
@@ -79,6 +80,7 @@ class ThrowableMesh {
     // You can see into the cups and tins.
     this.material.backFaceCulling = false;
     this.material.twoSidedLighting = true;
+    catchTorchlight(this.material, 'material');
     this.mesh = Mesh.MergeMeshes(DESIGNS[kind](scene), true)!;
     this.mesh.name = `throwable-${kind}`;
     this.mesh.material = this.material;

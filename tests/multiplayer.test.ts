@@ -6,10 +6,10 @@ import { OtherPlayer } from '../src/client/otherPlayer';
 import { Prediction } from '../src/client/prediction';
 import { startGameServer } from '../src/server/gameServer';
 import { BETWEEN_ROUNDS, type HouseRoom } from '../src/server/houseRoom';
-import { LAIR } from '../src/server/monster';
+import { HEAD_START, LAIR } from '../src/server/monster';
 import { TimeAllowance } from '../src/server/timeAllowance';
 import { isClear, MAX_SPEED, movePlayer, SPAWNS } from '../src/shared/movement';
-import { isMoveBatch, MAX_PLAYERS, ROOM_NAME } from '../src/shared/protocol';
+import { isMoveBatch, MAX_PLAYERS, ROOM_NAME, type CrashNoise } from '../src/shared/protocol';
 import { HouseState } from '../src/shared/state';
 import { THROWABLES } from '../src/shared/throwables';
 
@@ -217,6 +217,38 @@ describe('the server', () => {
       expect(item().heldBy).toBe('');
       expect(item().z).toBeGreaterThan(ball.z + 2);
     });
+  });
+
+  it('shows everyone your torch, and takes it away when you\'re caught', async () => {
+    const [a, b] = [await join(), await join()];
+    const house = matchMaker.getLocalRoomById(a.roomId) as HouseRoom;
+    const torch = (): string => b.state.players.get(a.sessionId)!.torch;
+    expect(torch()).toBe('off');
+    a.send('torch', { isOn: 'yes' });
+    a.send('torch', { isOn: true });
+    await vi.waitFor(() => expect(torch()).toBe('on'));
+    // Wake the monster beside them, at the far end of the house from b.
+    house.state.players.get(a.sessionId)!.assign(LAIR);
+    for (let t = 0; t < HEAD_START + 1; t += 0.1) house.advance(0.1);
+    await vi.waitFor(() => expect(b.state.players.get(a.sessionId)!.isCaught).toBe(true));
+    expect(torch()).toBe('off');
+    a.send('torch', { isOn: true });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(torch()).toBe('off');
+  });
+
+  it('tells everyone where something crashed', async () => {
+    const [a, b] = [await join(), await join()];
+    const house = matchMaker.getLocalRoomById(a.roomId) as HouseRoom;
+    const crashes: CrashNoise[] = [];
+    b.onMessage('crash', (noise: CrashNoise) => crashes.push(noise));
+    house.state.players.get(a.sessionId)!.assign({ x: 6.6, z: 0.6 });
+    a.send('grab', { item: 0 });
+    a.send('throw', { yaw: 0, pitch: 0 });
+    await vi.waitFor(() => expect(crashes.length).toBeGreaterThan(0));
+    expect(crashes[0]!.item).toBe(0);
+    expect(crashes[0]!.impact).toBeGreaterThan(1);
+    expect(crashes[0]!.z).toBeGreaterThan(1);
   });
 
   it('drops what you\'re holding when you leave', async () => {

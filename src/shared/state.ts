@@ -5,6 +5,10 @@ import { schema, t, type SchemaType } from '@colyseus/schema';
  * Full-precision numbers, so replaying your own moves lands in exactly the same spot.
  */
 
+/** Failing means it's flickering, just before it dies. Dead ones won't switch on for a while. */
+export type TorchMode = 'off' | 'on' | 'failing' | 'dead';
+export const isShining = (torch: TorchMode): boolean => torch === 'on' || torch === 'failing';
+
 export const PlayerState = schema({
   /** 0 to 3. Decides where they start and what they wear. */
   slot: t.uint8(),
@@ -17,6 +21,8 @@ export const PlayerState = schema({
   lastBatch: t.uint32(),
   /** The monster got them. They're a ghost until the round ends. */
   isCaught: t.boolean(),
+  /** A TorchMode. */
+  torch: t.string(),
 }, 'PlayerState');
 export type PlayerState = SchemaType<typeof PlayerState>;
 
