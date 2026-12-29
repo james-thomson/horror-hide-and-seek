@@ -1,0 +1,182 @@
+import { spawnSync } from 'node:child_process';
+import { Client, type Room } from '@colyseus/sdk';
+import type { Server } from '@colyseus/core';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { OtherPlayer } from '../src/client/otherPlayer';
+import { Prediction } from '../src/client/prediction';
+import { startGameServer } from '../src/server/gameServer';
+import { TimeAllowance } from '../src/server/timeAllowance';
+import { isClear, MAX_SPEED, movePlayer, SPAWNS } from '../src/shared/movement';
+import { isMoveBatch, MAX_PLAYERS, ROOM_NAME } from '../src/shared/protocol';
+import { HouseState } from '../src/shared/state';
+
+const FRAME = 1 / 60;
+const forward = { right: 0, forward: 1, yaw: 0.3 };
+
+describe('starting places', () => {
+  it('has a clear one for everybody, none on top of another', () => {
+    expect(SPAWNS).toHaveLength(MAX_PLAYERS);
+    SPAWNS.forEach((a, i) => {
+      expect(isClear(a)).toBe(true);
+      SPAWNS.slice(i + 1).forEach((b) => expect(Math.hypot(a.x - b.x, a.z - b.z)).toBeGreaterThan(0.7));
+    });
+  });
+});
+
+describe('checking moves', () => {
+  const step = { right: 0, forward: 1, yaw: 0, seconds: FRAME };
+
+  it('accepts real ones', () => {
+    expect(isMoveBatch({ id: 1, yaw: 0, steps: [step] })).toBe(true);
+    expect(isMoveBatch({ id: 1, yaw: 0, steps: [] })).toBe(true);
+  });
+
+  it.each([
+    null, 'hello', {}, { id: 1, yaw: 0 }, { id: -1, yaw: 0, steps: [] }, { id: 1, yaw: NaN, steps: [] },
+    { id: 1, yaw: 0, steps: [null] }, { id: 1, yaw: 0, steps: [{ ...step, seconds: -1 }] },
+    { id: 1, yaw: 0, steps: [{ ...step, seconds: 60 }] }, { id: 1, yaw: 0, steps: [{ ...step, forward: Infinity }] },
+    { id: 1, yaw: 0, steps: Array(1000).fill(step) },
+  ])('refuses %j', (message) => {
+    expect(isMoveBatch(message)).toBe(false);
+  });
+
+  it('never allows more movement than time has passed', () => {
+    const allowance = new TimeAllowance(0);
+    let granted = 0;
+    for (let now = 0; now < 10; now += FRAME) granted += allowance.spend(FRAME * 5, now);
+    expect(granted).toBeLessThan(12);
+    expect(allowance.spend(0.1, 20)).toBe(0.1);
+  });
+});
+
+describe('moving before the server answers', () => {
+  it('stays put when the server agrees, however late it is', () => {
+    const me = new Prediction(SPAWNS[0]!);
+    let server = { ...SPAWNS[0]! };
+    for (let i = 0; i < 4; i++) me.step(forward, FRAME);
+    const first = me.takeBatch(0)!;
+    for (let i = 0; i < 4; i++) me.step(forward, FRAME);
+    me.takeBatch(0);
+    me.step(forward, FRAME);
+    const before = { ...me.position };
+    for (const s of first.steps) server = movePlayer(server, s, s.seconds);
+    me.confirm(server, first.id);
+    expect(me.position).toEqual(before);
+  });
+
+  it('goes where the server says when they disagree', () => {
+    const me = new Prediction(SPAWNS[0]!);
+    me.step(forward, FRAME);
+    const batch = me.takeBatch(0)!;
+    me.confirm(SPAWNS[1]!, batch.id);
+    expect(me.position).toEqual(SPAWNS[1]);
+  });
+
+  it('sends nothing while you stand still', () => {
+    const me = new Prediction(SPAWNS[0]!);
+    expect(me.takeBatch(0)).not.toBeNull();
+    me.step({ right: 0, forward: 0, yaw: 0 }, FRAME);
+    expect(me.takeBatch(0)).toBeNull();
+    expect(me.takeBatch(0.1)).not.toBeNull();
+  });
+});
+
+describe('watching someone else', () => {
+  it('glides between updates', () => {
+    const other = new OtherPlayer();
+    other.update({ x: 0, y: 0, z: 0, yaw: 3.1 }, 1);
+    other.update({ x: 0.1, y: 0, z: 0, yaw: -3.1 }, 1.05);
+    const halfway = other.poseAt(1.125)!;
+    expect(halfway.x).toBeCloseTo(0.05);
+    expect(Math.abs(halfway.yaw)).toBeCloseTo(Math.PI); // the short way round
+  });
+
+  it('sets off smoothly after standing still for ages', () => {
+    const other = new OtherPlayer();
+    other.update({ x: 0, y: 0, z: 0, yaw: 0 }, 1);
+    other.update({ x: 0.1, y: 0, z: 0, yaw: 0 }, 60);
+    expect(other.poseAt(60)!.x).toBe(0);
+    expect(other.poseAt(60.1)!.x).toBeCloseTo(0.1);
+  });
+});
+
+describe('the server', () => {
+  const PORT = 25671;
+  let server: Server;
+  let rooms: Room<unknown, HouseState>[] = [];
+
+  const join = async (): Promise<Room<unknown, HouseState>> => {
+    const room = await new Client(`http://127.0.0.1:${PORT}`).join<HouseState>(ROOM_NAME, {}, HouseState);
+    rooms.push(room);
+    await vi.waitFor(() => expect(room.state.players?.has(room.sessionId)).toBe(true));
+    return room;
+  };
+
+  beforeAll(async () => { server = await startGameServer({ port: PORT, host: '127.0.0.1' }); });
+  afterEach(async () => {
+    await Promise.all(rooms.map((room) => room.leave()));
+    rooms = [];
+  });
+  afterAll(() => server.gracefullyShutdown(false));
+
+  it('says so if the port is already taken', async () => {
+    const { status, stderr } = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e',
+      `import { startGameServer } from './src/server/gameServer.ts';
+       startGameServer({ port: ${PORT}, host: '127.0.0.1' }).catch((e) => { console.error('caught ' + e.code); process.exit(3); });`,
+    ], { encoding: 'utf8', timeout: 4000 });
+    expect(stderr).toContain('caught EADDRINUSE');
+    expect(status).toBe(3);
+  });
+
+  it('shows one player walking to another', async () => {
+    const [a, b] = [await join(), await join()];
+    const start = { ...SPAWNS[0]! };
+    const steps = Array.from({ length: 10 }, () => ({ ...forward, seconds: FRAME }));
+    a.send('move', { id: 1, yaw: 0.3, steps });
+    let expected = start;
+    for (const s of steps) expected = movePlayer(expected, s, s.seconds);
+    await vi.waitFor(() => {
+      const seen = b.state.players.get(a.sessionId)!;
+      expect(seen.lastBatch).toBe(1);
+      expect({ x: seen.x, y: seen.y, z: seen.z }).toEqual(expected);
+      expect(seen.yaw).toBeCloseTo(0.3);
+    });
+  });
+
+  it('ignores nonsense and doesn\'t let anyone speed', async () => {
+    const a = await join();
+    a.send('move', { id: 'x' });
+    const stride = { right: 1, forward: 0, yaw: 0, seconds: 0.25 };
+    for (let id = 1; id <= 40; id++) a.send('move', { id, yaw: 0, steps: [{ ...stride, right: id % 2 ? 0 : 1, forward: id % 2 }] });
+    await vi.waitFor(() => expect(a.state.players.get(a.sessionId)!.lastBatch).toBe(40));
+    const me = a.state.players.get(a.sessionId)!;
+    expect(Math.hypot(me.x - SPAWNS[0]!.x, me.z - SPAWNS[0]!.z)).toBeLessThan(MAX_SPEED * 1.5);
+  });
+
+  it('gives four players different places, refuses a fifth, and frees a place when someone leaves', async () => {
+    const four = [await join(), await join(), await join(), await join()];
+    const last = four[3]!;
+    await vi.waitFor(() => expect([...last.state.players.values()].map((p) => p.slot).sort()).toEqual([0, 1, 2, 3]));
+    await expect(join()).rejects.toMatchObject({ code: 521 });
+    await expect(new Client(`http://127.0.0.1:${PORT}`).joinOrCreate(ROOM_NAME)).rejects.toThrow();
+
+    await four[1]!.leave();
+    const newcomer = await vi.waitFor(join);
+    expect(newcomer.state.players.get(newcomer.sessionId)!.slot).toBe(1);
+  });
+
+  it('keeps your place when the connection drops', async () => {
+    const a = await join();
+    const watcher = await join();
+    a.reconnection.minUptime = 0;
+    a.send('move', { id: 7, yaw: 1, steps: [{ ...forward, seconds: 0.2 }] });
+    await vi.waitFor(() => expect(a.state.players.get(a.sessionId)!.lastBatch).toBe(7));
+    const { x, z } = a.state.players.get(a.sessionId)!;
+    const reconnected = new Promise<void>((done) => a.onReconnect(done));
+    await new Promise((r) => setTimeout(r, 50));
+    a.connection.close(4010);
+    await reconnected;
+    await vi.waitFor(() => expect(watcher.state.players.size).toBe(2));
+    expect(a.state.players.get(a.sessionId)).toMatchObject({ x, z, lastBatch: 7 });
+  });
+});

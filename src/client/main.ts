@@ -1,7 +1,8 @@
 import './style.css';
-import { floorAt, floorY, roomAt } from '../shared/house';
-import type { Vec3 } from '../shared/geometry';
-import { movePlayer, SPAWN } from '../shared/movement';
+import { floorAt, roomAt } from '../shared/house';
+import { SPAWN } from '../shared/movement';
+import { MAX_PLAYERS } from '../shared/protocol';
+import { Connection, explainFailure } from './connection';
 import { Controls, lockMouse } from './controls';
 import { Smoothness } from './smoothness';
 import { World } from './world';
@@ -22,6 +23,8 @@ const startButton = find<HTMLButtonElement>('start');
 const leaveButton = find<HTMLButtonElement>('leave');
 const brightness = find<HTMLInputElement>('brightness');
 const stats = find('stats');
+const company = find('company');
+const problem = find('problem');
 const showStats = new URLSearchParams(location.search).has('stats');
 
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -41,6 +44,11 @@ function remember(value: string): void {
   } catch {
     // Private browsing: it just won't be remembered.
   }
+}
+
+/** Only touch the page when the words change, because this runs every frame. */
+function say(element: HTMLElement, words: string): void {
+  if (element.textContent !== words) element.textContent = words;
 }
 
 async function goFullScreen(): Promise<void> {
@@ -67,29 +75,46 @@ async function run(): Promise<void> {
 
   await world.load((done) => { startButton.textContent = `Loading ${Math.round(done * 100)}%`; });
 
-  let player: Vec3 = { ...SPAWN };
-  let playing = false;
+  const startLabel = isTouch ? 'Tap to start' : 'Click to start';
+  let connection: Connection | null = null;
   /** The view drifts slowly around the hall behind the start screen. */
   let idle = 0;
 
-  const enter = (): void => {
-    playing = true;
-    player = { ...SPAWN };
-    world.placeHead(player);
+  const enter = async (): Promise<void> => {
+    startButton.disabled = true;
+    startButton.textContent = 'Opening the door';
+    problem.hidden = true;
+    // Browsers only allow these straight after a tap, so don't wait to be let in.
+    if (isTouch) void goFullScreen();
+    else lockMouse(canvas);
+    try {
+      connection = await Connection.join();
+    } catch (error) {
+      console.error(error);
+      showCover(explainFailure(error));
+      return;
+    }
+    connection.onLost = () => showCover('You lost touch with the house. Try going back in.');
+    world.placeHead(connection.position);
     controls.start(0);
     cover.hidden = true;
     leaveButton.hidden = false;
+    company.hidden = false;
     stats.hidden = !showStats;
     smoothness.reset();
-    if (isTouch) void goFullScreen();
-    else lockMouse(canvas);
   };
 
-  const leave = (): void => {
-    playing = false;
+  const showCover = (message = ''): void => {
+    connection = null;
     controls.stop();
+    world.showOthers([], 0);
+    problem.textContent = message;
+    problem.hidden = message === '';
+    startButton.disabled = false;
+    startButton.textContent = startLabel;
     cover.hidden = false;
     leaveButton.hidden = true;
+    company.hidden = true;
     stats.hidden = true;
     if (document.pointerLockElement) document.exitPointerLock();
     if (document.fullscreenElement) void document.exitFullscreen();
@@ -99,32 +124,39 @@ async function run(): Promise<void> {
     // For checking the house from the console: goTo(x, floor, z, yaw)
     Object.assign(window, {
       goTo: (x: number, floor: 0 | 1, z: number, yaw = 0, pitch = 0) => {
-        player = { x, y: floorY(floor), z };
-        world.placeHead(player);
+        connection?.goTo(x, floor, z);
         controls.yaw = yaw;
         controls.pitch = pitch;
       },
     });
   }
 
-  startButton.addEventListener('click', enter);
-  leaveButton.addEventListener('click', leave);
-  startButton.textContent = isTouch ? 'Tap to start' : 'Click to start';
+  startButton.addEventListener('click', () => void enter());
+  leaveButton.addEventListener('click', () => {
+    connection?.leave();
+    showCover();
+  });
+  startButton.textContent = startLabel;
   startButton.disabled = false;
 
   world.engine.runRenderLoop(() => {
     const seconds = Math.min(LONGEST_FRAME, world.engine.getDeltaTime() / 1000);
-    if (!playing) {
+    if (!connection) {
       idle += seconds;
       world.render(SPAWN, Math.sin(idle * 0.12) * 0.35, 0, 0, seconds);
       return;
     }
     // Before drawing, because changing the sharpness wipes the screen.
     smoothness.frame(world.engine.getDeltaTime() / 1000);
-    const before = player;
-    player = movePlayer(player, controls.read(), seconds);
+    const before = connection.position;
+    connection.frame(controls.read(), seconds);
+    const player = connection.position;
     const moved = Math.hypot(player.x - before.x, player.z - before.z);
+    world.showOthers(connection.seeOthers(), seconds);
     world.render(player, controls.yaw, controls.pitch, moved, seconds);
+    say(company, connection.isDropped
+      ? 'Lost the connection. Trying to get back in'
+      : `${connection.playerCount} of ${MAX_PLAYERS} in the house`);
     if (showStats) {
       const room = roomAt(floorAt(player.y), player.x, player.z)?.name ?? '-';
       stats.textContent = [

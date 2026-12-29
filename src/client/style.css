@@ -61,6 +61,7 @@ h1 {
 }
 
 #cover p { margin: 0; max-width: 36ch; color: var(--quiet); }
+#cover #problem { color: #f0a49a; }
 .for-touch { display: none; }
 .touch .for-touch { display: block; }
 .touch .for-mouse { display: none; }
@@ -118,6 +119,19 @@ input[type='range'] { width: 11rem; height: 2rem; accent-color: #b9c2d6; }
 #stick span {
   inset: -25px;
   background: rgb(217 221 230 / calc(0.16 + 0.4 * var(--push, 0)));
+}
+
+/* How many of you there are, or that you've been cut off. */
+#company {
+  position: fixed;
+  top: max(0.9rem, env(safe-area-inset-top));
+  left: 50%;
+  translate: -50%;
+  color: var(--quiet);
+  font-size: 0.9rem;
+  text-shadow: 0 0 6px var(--night);
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 #stats {
