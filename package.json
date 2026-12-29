@@ -13,12 +13,15 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@babylonjs/addons": "^9.40.0",
     "@babylonjs/core": "^9.40.0",
     "@babylonjs/loaders": "^9.40.0",
     "@colyseus/core": "^0.18.31",
     "@colyseus/schema": "^5.0.53",
     "@colyseus/sdk": "^0.18.11",
     "@colyseus/ws-transport": "^0.18.6",
+    "@recast-navigation/core": "^0.44.0",
+    "@recast-navigation/generators": "^0.44.0",
     "express": "^5.3.0",
     "tsx": "^4.23.17"
   },

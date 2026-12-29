@@ -2,7 +2,7 @@
 
 A first-person horror hide and seek for 1–4 players on a home network. The full plan is in [docs/brief.md](docs/brief.md).
 
-**So far: step 2.** Up to four of you can walk around one dark, two-storey house together. No monster yet.
+**So far: step 3.** Up to four of you are in one dark, two-storey house, and so is the monster. Crouching, throwing, sound and jump scares are still to come.
 
 ## Play it
 
@@ -15,6 +15,13 @@ npm run play
 
 It prints a **Network** address such as `http://192.168.1.20:5173/`. Open that in Chrome on each phone or laptop on the same Wi-Fi. Everyone who taps start is in the same house, up to four people.
 
+The monster wakes upstairs about 12 seconds after a round starts. It wanders from room to room, looking and listening:
+
+- **Hearing:** running carries across the house, walking about as far as the next room, and creeping hardly at all. It comes to where it thinks the noise was, then searches.
+- **Sight:** it sees what's in front of it, but not through walls or tall furniture. A sprint is only just faster than it is, so get out of sight and then go quiet.
+
+If it catches you, you're a ghost: you can still walk around, but nobody sees or hears you. Once everyone is caught, a new round starts. There's no way to win yet.
+
 If a phone drops off the Wi-Fi, its player stands still and keeps their place for 15 seconds while it reconnects.
 
 | | Phone | Laptop |
@@ -23,7 +30,7 @@ If a phone drops off the Wi-Fi, its player stands still and keeps their place fo
 | Look | Right thumb | Mouse |
 | Leave | "Get me out" | Esc, then "Get me out" |
 
-Add `?stats` to the address to see the frame rate and which room you're in.
+Add `?stats` to the address to see the frame rate, which room you're in, and where the monster is and what it's doing.
 
 ## If the phone can't connect (WSL2)
 
@@ -54,11 +61,11 @@ Or run `npm run play` in Windows itself and say yes when the firewall asks.
 
 ```sh
 npm run dev    # reloads as you edit
-npm test       # checks the house, the movement rules and the multiplayer
+npm test       # checks the house, the movement rules, the monster and the multiplayer
 ```
 
 - `src/shared` is the house plan, the furniture and how players move. It has no 3D code, because the phones and the server both use it.
-- `src/server` runs the shared house. Phones send how they pushed, and the server decides where that takes them.
+- `src/server` runs the shared house. Phones send how they pushed, and the server decides where that takes them. It runs the monster too: `senses.ts` is what it can see and hear, `monster.ts` is how it behaves, and `paths.ts` finds its way round. The numbers to tweak are at the top of the first two.
 - `src/client` is everything on the phone: drawing, controls, the start screen and the connection. It moves you straight away, then checks with the server.
 
 `npm run dev` starts two things: the page on port 5173 and the multiplayer server on 2567. Phones only need 5173, because the page passes multiplayer traffic along.

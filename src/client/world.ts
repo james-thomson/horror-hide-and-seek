@@ -7,11 +7,12 @@ import { Scene } from '@babylonjs/core/scene';
 import type { Vec3 } from '../shared/geometry';
 import { EYE_HEIGHT } from '../shared/movement';
 import { MAX_PLAYERS } from '../shared/protocol';
-import type { OtherView } from './connection';
+import type { MonsterView, OtherView } from './connection';
 import { buildFurniture } from './scene/builtFurniture';
 import { Figure } from './scene/figure';
 import { buildHouse } from './scene/houseMesh';
 import { placeModels } from './scene/models';
+import { MonsterFigure } from './scene/monsterFigure';
 import { createNight, hangWindows, type Night } from './scene/night';
 
 const DARKNESS = new Color3(0.006, 0.008, 0.014);
@@ -25,6 +26,7 @@ export class World {
   private readonly camera: FreeCamera;
   private readonly night: Night;
   private figures: readonly Figure[] = [];
+  private monster: MonsterFigure | null = null;
   private headY = EYE_HEIGHT;
   private stride = 0;
 
@@ -68,7 +70,8 @@ export class World {
       await shadows;
       // After the shadows, because they change how everything is drawn.
       this.figures = Array.from({ length: MAX_PLAYERS }, (_, slot) => new Figure(this.scene, slot));
-      await Promise.all(this.figures.map((figure) => figure.prepare()));
+      this.monster = new MonsterFigure(this.scene);
+      await Promise.all([...this.figures, this.monster].map((figure) => figure.prepare()));
       await this.scene.whenReadyAsync();
     } finally {
       clearInterval(ticker);
@@ -91,6 +94,16 @@ export class World {
       if (other) figure.show(other.pose, seconds);
       else figure.hide();
     });
+  }
+
+  showMonster(view: MonsterView | null, seconds: number): void {
+    if (!this.monster) return;
+    if (!view) {
+      this.monster.hide();
+      return;
+    }
+    this.monster.mood = view.mood;
+    this.monster.show(view.pose, seconds);
   }
 
   render(feet: Readonly<Vec3>, yaw: number, pitch: number, distanceMoved: number, seconds: number): void {

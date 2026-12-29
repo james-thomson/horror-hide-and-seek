@@ -50,8 +50,12 @@ export class Controls {
     document.addEventListener('visibilitychange', () => this.release());
   }
 
-  start(yaw: number): void {
+  start(): void {
     this.enabled = true;
+  }
+
+  /** Turn to look this way, straight ahead. */
+  face(yaw: number): void {
     this.yaw = yaw;
     this.pitch = 0;
   }

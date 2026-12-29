@@ -14,11 +14,27 @@ export const PlayerState = schema({
   yaw: t.float32(),
   /** The last batch of moves the server has applied for this player. */
   lastBatch: t.uint32(),
+  /** The monster got them. They're a ghost until the round ends. */
+  isCaught: t.boolean(),
 }, 'PlayerState');
 export type PlayerState = SchemaType<typeof PlayerState>;
+
+/** Wandering the house, going to see what a noise was, or after someone it has seen. */
+export type Mood = 'wandering' | 'curious' | 'hunting';
+
+export const MonsterState = schema({
+  x: t.float32(),
+  y: t.float32(),
+  z: t.float32(),
+  yaw: t.float32(),
+  /** A Mood. */
+  mood: t.string(),
+}, 'MonsterState');
+export type MonsterState = SchemaType<typeof MonsterState>;
 
 export const HouseState = schema({
   /** By session id. */
   players: t.map(PlayerState),
+  monster: MonsterState,
 }, 'HouseState');
 export type HouseState = SchemaType<typeof HouseState>;

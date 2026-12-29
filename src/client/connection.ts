@@ -1,7 +1,7 @@
 import { Client, CloseCode, ErrorCode, MatchMakeError, type Room } from '@colyseus/sdk';
 import type { MoveInput } from '../shared/movement';
 import { ROOM_NAME, UPDATES_PER_SECOND } from '../shared/protocol';
-import { HouseState } from '../shared/state';
+import { HouseState, type Mood } from '../shared/state';
 import { OtherPlayer, type Pose } from './otherPlayer';
 import { Prediction } from './prediction';
 
@@ -17,13 +17,23 @@ export interface OtherView {
   readonly pose: Pose;
 }
 
-/** Your place in the shared house: where you are, and where everyone else is. */
+export interface MonsterView {
+  readonly pose: Pose;
+  readonly mood: Mood;
+}
+
+/** Your place in the shared house: where you are, and where everyone else (and everything else) is. */
 export class Connection {
   /** Called once if the house is gone for good. Not called when you choose to leave. */
   onLost: () => void = () => undefined;
+  /** Called when a new round puts everyone back at the front door. */
+  onNewRound: () => void = () => undefined;
   isDropped = false;
+  isCaught = false;
 
-  private readonly others = new Map<string, { slot: number; player: OtherPlayer }>();
+  private readonly others = new Map<string, { slot: number; player: OtherPlayer; isCaught: boolean }>();
+  private readonly monster = new OtherPlayer();
+  private monsterMood: Mood = 'wandering';
   private readonly prediction: Prediction;
   private sinceSend = 0;
 
@@ -32,7 +42,8 @@ export class Connection {
     if (!me) throw new Error('Joined, but the server has no player for us');
     this.prediction = new Prediction(me);
 
-    room.reconnection.minUptime = 0;
+    // Not 0, because clocks sometimes get put back while you're playing.
+    room.reconnection.minUptime = -Infinity;
     room.reconnection.maxRetries = RECONNECT_TRIES;
     room.reconnection.maxDelay = RECONNECT_LONGEST_WAIT;
     room.onDrop(() => {
@@ -64,6 +75,11 @@ export class Connection {
     return this.others.size + 1;
   }
 
+  /** Including you. */
+  get caughtCount(): number {
+    return [...this.others.values()].filter((other) => other.isCaught).length + (this.isCaught ? 1 : 0);
+  }
+
   /** Move, and pass it on to the server. While disconnected you're stuck, as others see you. */
   frame(input: MoveInput, seconds: number): void {
     if (this.isDropped) return;
@@ -75,12 +91,18 @@ export class Connection {
     if (batch) this.room.send('move', batch);
   }
 
+  /** Everyone still hiding. Nobody can see a ghost. */
   seeOthers(): OtherView[] {
     const now = nowInSeconds();
-    return [...this.others.values()].flatMap(({ slot, player }) => {
-      const pose = player.poseAt(now);
+    return [...this.others.values()].flatMap(({ slot, player, isCaught }) => {
+      const pose = isCaught ? null : player.poseAt(now);
       return pose ? [{ slot, pose }] : [];
     });
+  }
+
+  seeMonster(): MonsterView | null {
+    const pose = this.monster.poseAt(nowInSeconds());
+    return pose && { pose, mood: this.monsterMood };
   }
 
   leave(): void {
@@ -97,15 +119,21 @@ export class Connection {
     state.players.forEach((player, id) => {
       if (id === this.room.sessionId) {
         this.prediction.confirm(player, player.lastBatch);
+        const isNewRound = this.isCaught && !player.isCaught;
+        this.isCaught = player.isCaught;
+        if (isNewRound) this.onNewRound();
         return;
       }
       let other = this.others.get(id);
       if (!other) {
-        other = { slot: player.slot, player: new OtherPlayer() };
+        other = { slot: player.slot, player: new OtherPlayer(), isCaught: false };
         this.others.set(id, other);
       }
       other.player.update(player, now);
+      other.isCaught = player.isCaught;
     });
+    this.monster.update(state.monster, now);
+    this.monsterMood = state.monster.mood as Mood;
     for (const id of this.others.keys()) if (!state.players.has(id)) this.others.delete(id);
   }
 }

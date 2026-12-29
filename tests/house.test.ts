@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { boundsOf, SOLID_FURNITURE } from '../src/shared/furniture';
 import type { Box } from '../src/shared/geometry';
 import { floorAt, ROOMS, roomAt, STAIRS, STOREY_HEIGHT, STRUCTURE_BLOCKERS, WALLS } from '../src/shared/house';
-import { groundHeight, isClear, PLAYER_RADIUS, SPAWN } from '../src/shared/movement';
+import { isClear, PLAYER_RADIUS } from '../src/shared/movement';
+import { reachable } from './reachable';
 
 const TOUCHING = 0.001;
 const overlaps = (a: Box, b: Box): boolean =>
@@ -14,29 +15,6 @@ const describeItem = (i: number): string => {
   const f = SOLID_FURNITURE[i]!;
   return `${f.room}/${f.id} at ${f.x},${f.z}`;
 };
-
-/** Everywhere a player can walk to from the front door, on a 10 cm grid. */
-function reachable(): { x: number; y: number; z: number }[] {
-  const cell = 0.1;
-  const start = { x: SPAWN.x, y: 0, z: 0.7 };
-  const seen = new Set<string>();
-  const queue = [start];
-  const found: typeof queue = [];
-  while (queue.length > 0) {
-    const p = queue.pop()!;
-    const key = `${Math.round(p.x / cell)},${Math.round(p.z / cell)},${Math.round(p.y / 0.5)}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    if (!isClear(p)) continue;
-    found.push(p);
-    for (const [dx, dz] of [[cell, 0], [-cell, 0], [0, cell], [0, -cell]] as const) {
-      const x = p.x + dx;
-      const z = p.z + dz;
-      queue.push({ x, z, y: groundHeight(x, p.y, z) });
-    }
-  }
-  return found;
-}
 
 describe('the house', () => {
   const walkable = reachable();
