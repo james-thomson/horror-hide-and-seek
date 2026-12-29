@@ -16,8 +16,10 @@ import { floorY } from '../../shared/house';
 import { skylightAround } from './bakedLight';
 import { LIGHT_COUNT } from './materials';
 
-/** Toy-like Kenney models and glossy white lamps are far too cheerful for this house. */
+/** The toy-like Kenney models are far too cheerful for this house. */
 const GLOOM = 0.45;
+/** Glossy white lamps look switched on unless they're dulled right down. */
+const LAMP_GLOOM = 0.2;
 
 /** Swap the loader's physically based materials for ones a phone draws faster. */
 function simplify(source: Material | null, scene: Scene, gloom: number): StandardMaterial {
@@ -44,7 +46,7 @@ function simplify(source: Material | null, scene: Scene, gloom: number): Standar
 async function loadModel(id: ModelId, scene: Scene): Promise<Mesh[]> {
   const container = await LoadAssetContainerAsync(`models/${id}.glb`, scene);
   const parts = container.meshes.filter((m): m is Mesh => m instanceof Mesh && m.getTotalVertices() > 0);
-  const gloom = id.startsWith('kenney') || id.startsWith('light') ? GLOOM : 1;
+  const gloom = id.startsWith('light') ? LAMP_GLOOM : id.startsWith('kenney') ? GLOOM : 1;
   const materials = new Map<Material | null, StandardMaterial>();
   for (const part of parts) {
     // Bake the file's own scaling and mirroring in, so copies are simple.

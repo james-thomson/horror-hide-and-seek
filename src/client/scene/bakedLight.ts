@@ -27,7 +27,7 @@ interface Pane {
 }
 
 /** Never quite black, so a phone screen always shows something. */
-const DARKEST = 0.3;
+const DARKEST = 0.16;
 const GLOW = 2.8;
 const REACH = 9;
 /** Not worth checking whether you can see it. */

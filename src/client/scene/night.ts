@@ -32,7 +32,7 @@ export function createNight(scene: Scene): Night {
   glow.diffuse = new Color3(0.3, 0.37, 0.52);
   glow.groundColor = new Color3(0.17, 0.2, 0.3);
   glow.specular = Color3.Black();
-  glow.intensity = 1.7;
+  glow.intensity = 1.05;
 
   const moon = new DirectionalLight('moon', MOON_DIRECTION, scene);
   moon.diffuse = MOONLIGHT;
@@ -44,8 +44,8 @@ export function createNight(scene: Scene): Night {
   const eyes = new PointLight('eyes', Vector3.Zero(), scene);
   eyes.diffuse = new Color3(0.5, 0.52, 0.56);
   eyes.specular = new Color3(0.12, 0.12, 0.14);
-  eyes.range = 5;
-  eyes.intensity = 1.5;
+  eyes.range = 3.6;
+  eyes.intensity = 1.6;
 
   const castShadows = async (from: readonly AbstractMesh[], onto: readonly AbstractMesh[]): Promise<void> => {
     // Walls are single sheets seen from inside, so solid boxes stand in for them here.
@@ -147,6 +147,8 @@ export function hangWindows(scene: Scene): Mesh {
   material.disableLighting = true;
   material.backFaceCulling = false;
   material.emissiveTexture = paintSky(scene);
+  // Dim enough that the windows don't light up the whole screen.
+  material.emissiveTexture.level = 0.6;
   mesh.material = material;
   mesh.freezeWorldMatrix();
   mesh.isPickable = false;
