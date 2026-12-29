@@ -1,4 +1,5 @@
 import './style.css';
+import type { Vec3 } from '../shared/geometry';
 import { floorAt, roomAt } from '../shared/house';
 import { SPAWN } from '../shared/movement';
 import { MAX_PLAYERS } from '../shared/protocol';
@@ -24,6 +25,7 @@ const leaveButton = find<HTMLButtonElement>('leave');
 const brightness = find<HTMLInputElement>('brightness');
 const stats = find('stats');
 const company = find('company');
+const fate = find('fate');
 const problem = find('problem');
 const showStats = new URLSearchParams(location.search).has('stats');
 
@@ -49,6 +51,18 @@ function remember(value: string): void {
 /** Only touch the page when the words change, because this runs every frame. */
 function say(element: HTMLElement, words: string): void {
   if (element.textContent !== words) element.textContent = words;
+}
+
+function describeCompany({ playerCount, caughtCount }: Connection): string {
+  const caught = caughtCount > 0 ? `, ${caughtCount} caught` : '';
+  return `${playerCount} of ${MAX_PLAYERS} in the house${caught}`;
+}
+
+function describeFate({ isCaught, playerCount, caughtCount }: Connection): string {
+  if (!isCaught) return '';
+  if (playerCount === 1) return 'It found you. Starting again soon.';
+  if (caughtCount === playerCount) return 'It found all of you. Starting again soon.';
+  return 'It found you. You\'re a ghost until everyone is caught.';
 }
 
 async function goFullScreen(): Promise<void> {
@@ -95,8 +109,14 @@ async function run(): Promise<void> {
       return;
     }
     connection.onLost = () => showCover('You lost touch with the house. Try going back in.');
-    world.placeHead(connection.position);
-    controls.start(0);
+    const startAtTheDoor = (): void => {
+      if (!connection) return;
+      world.placeHead(connection.position);
+      controls.face(0);
+    };
+    connection.onNewRound = startAtTheDoor;
+    controls.start();
+    startAtTheDoor();
     cover.hidden = true;
     leaveButton.hidden = false;
     company.hidden = false;
@@ -108,6 +128,9 @@ async function run(): Promise<void> {
     connection = null;
     controls.stop();
     world.showOthers([], 0);
+    world.showMonster(null, 0);
+    document.body.classList.remove('ghost');
+    fate.textContent = '';
     problem.textContent = message;
     problem.hidden = message === '';
     startButton.disabled = false;
@@ -152,17 +175,22 @@ async function run(): Promise<void> {
     connection.frame(controls.read(), seconds);
     const player = connection.position;
     const moved = Math.hypot(player.x - before.x, player.z - before.z);
+    const monster = connection.seeMonster();
     world.showOthers(connection.seeOthers(), seconds);
+    world.showMonster(monster, seconds);
+    document.body.classList.toggle('ghost', connection.isCaught);
+    say(fate, describeFate(connection));
     world.render(player, controls.yaw, controls.pitch, moved, seconds);
     say(company, connection.isDropped
       ? 'Lost the connection. Trying to get back in'
-      : `${connection.playerCount} of ${MAX_PLAYERS} in the house`);
+      : describeCompany(connection));
     if (showStats) {
-      const room = roomAt(floorAt(player.y), player.x, player.z)?.name ?? '-';
+      const nameRoom = ({ x, y, z }: Readonly<Vec3>): string => roomAt(floorAt(y), x, z)?.name ?? '-';
       stats.textContent = [
         `${Math.round(world.engine.getFps())} fps at ${smoothness.describe()}`,
-        `${room} (${player.x.toFixed(1)}, ${player.z.toFixed(1)})`,
+        `${nameRoom(player)} (${player.x.toFixed(1)}, ${player.z.toFixed(1)})`,
         `${(moved / Math.max(seconds, 0.001)).toFixed(1)} m/s`,
+        monster ? `monster ${monster.mood}, ${nameRoom(monster.pose)}` : '',
       ].join('\n');
     }
   });

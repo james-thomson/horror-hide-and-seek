@@ -1,10 +1,12 @@
 import { spawnSync } from 'node:child_process';
 import { Client, type Room } from '@colyseus/sdk';
-import type { Server } from '@colyseus/core';
+import { matchMaker, type Server } from '@colyseus/core';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { OtherPlayer } from '../src/client/otherPlayer';
 import { Prediction } from '../src/client/prediction';
 import { startGameServer } from '../src/server/gameServer';
+import { BETWEEN_ROUNDS, type HouseRoom } from '../src/server/houseRoom';
+import { LAIR } from '../src/server/monster';
 import { TimeAllowance } from '../src/server/timeAllowance';
 import { isClear, MAX_SPEED, movePlayer, SPAWNS } from '../src/shared/movement';
 import { isMoveBatch, MAX_PLAYERS, ROOM_NAME } from '../src/shared/protocol';
@@ -165,10 +167,35 @@ describe('the server', () => {
     expect(newcomer.state.players.get(newcomer.sessionId)!.slot).toBe(1);
   });
 
+  it('turns whoever is caught into a ghost, then starts again once everyone is', async () => {
+    const [a, b] = [await join(), await join()];
+    const house = matchMaker.getLocalRoomById(a.roomId) as HouseRoom;
+    const caught = (id: string): boolean => a.state.players.get(id)!.isCaught;
+    house.state.players.get(a.sessionId)!.isCaught = true;
+    await vi.waitFor(() => expect(caught(a.sessionId)).toBe(true));
+    expect(caught(b.sessionId)).toBe(false);
+
+    // Ghosts can still wander about.
+    a.send('move', { id: 1, yaw: 0, steps: [{ ...forward, seconds: 0.2 }] });
+    await vi.waitFor(() => expect(b.state.players.get(a.sessionId)!.z).toBeGreaterThan(SPAWNS[0]!.z));
+
+    for (let t = 0; t < BETWEEN_ROUNDS + 1; t += 0.1) house.advance(0.1);
+    expect(caught(a.sessionId)).toBe(true); // b is still hiding
+    house.state.players.get(b.sessionId)!.isCaught = true;
+    for (let t = 0; t < BETWEEN_ROUNDS + 1; t += 0.1) house.advance(0.1);
+    await vi.waitFor(() => {
+      for (const room of [a, b]) {
+        const { slot, x, z, isCaught } = b.state.players.get(room.sessionId)!;
+        expect({ x, z, isCaught }).toEqual({ x: SPAWNS[slot]!.x, z: SPAWNS[slot]!.z, isCaught: false });
+      }
+    });
+    expect(a.state.monster.x).toBeCloseTo(LAIR.x);
+  });
+
   it('keeps your place when the connection drops', async () => {
     const a = await join();
     const watcher = await join();
-    a.reconnection.minUptime = 0;
+    a.reconnection.minUptime = -Infinity;
     a.send('move', { id: 7, yaw: 1, steps: [{ ...forward, seconds: 0.2 }] });
     await vi.waitFor(() => expect(a.state.players.get(a.sessionId)!.lastBatch).toBe(7));
     const { x, z } = a.state.players.get(a.sessionId)!;

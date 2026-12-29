@@ -134,6 +134,25 @@ input[type='range'] { width: 11rem; height: 2rem; accent-color: #b9c2d6; }
   pointer-events: none;
 }
 
+/* What's become of you, once it's caught you. */
+#fate {
+  position: fixed;
+  bottom: 18%;
+  left: 50%;
+  translate: -50%;
+  width: max-content;
+  max-width: 80vw;
+  font-size: 1.3rem;
+  text-align: center;
+  text-shadow: 0 0 8px var(--night), 0 0 2px var(--night);
+  pointer-events: none;
+}
+
+/* Ghosts see the house drained of colour. */
+.ghost #vignette {
+  background: radial-gradient(ellipse at center, rgb(120 130 150 / 0.1) 30%, rgb(0 0 0 / 0.8) 100%);
+}
+
 #stats {
   position: fixed;
   top: 0.6rem;
