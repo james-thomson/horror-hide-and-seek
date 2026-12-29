@@ -1,8 +1,8 @@
 import { Client, CloseCode, ErrorCode, MatchMakeError, type Room } from '@colyseus/sdk';
 import type { Vec3 } from '../shared/geometry';
 import type { MoveInput } from '../shared/movement';
-import { ROOM_NAME, UPDATES_PER_SECOND } from '../shared/protocol';
-import { HouseState, type Mood } from '../shared/state';
+import { ROOM_NAME, UPDATES_PER_SECOND, type CrashNoise } from '../shared/protocol';
+import { HouseState, isShining, type Mood, type TorchMode } from '../shared/state';
 import { pickItem } from '../shared/throwables';
 import { OtherPlayer, type Pose } from './otherPlayer';
 import { Prediction } from './prediction';
@@ -20,6 +20,7 @@ export interface OtherView {
   readonly pose: Pose;
   readonly isCrouched: boolean;
   readonly isHolding: boolean;
+  readonly torch: TorchMode;
 }
 
 interface Other {
@@ -27,6 +28,7 @@ interface Other {
   readonly player: OtherPlayer;
   isCrouched: boolean;
   isCaught: boolean;
+  torch: TorchMode;
 }
 
 interface Item {
@@ -46,8 +48,12 @@ export class Connection {
   onLost: () => void = () => undefined;
   /** Called when a new round puts everyone back at the front door. */
   onNewRound: () => void = () => undefined;
+  /** Called the moment the monster gets you. */
+  onCaught: () => void = () => undefined;
+  onCrash: (noise: CrashNoise) => void = () => undefined;
   isDropped = false;
   isCaught = false;
+  torch: TorchMode = 'off';
 
   private readonly others = new Map<string, Other>();
   private readonly items: Item[] = [];
@@ -71,6 +77,7 @@ export class Connection {
     });
     room.onReconnect(() => { this.isDropped = false; });
     room.onLeave((code) => { if (code !== CloseCode.CONSENTED) this.onLost(); });
+    room.onMessage('crash', (noise: CrashNoise) => this.onCrash(noise));
     room.onStateChange((latest) => this.receive(latest));
     this.receive(state);
   }
@@ -118,6 +125,10 @@ export class Connection {
     if (!this.isDropped) this.room.send('throw', { yaw, pitch });
   }
 
+  switchTorch(): void {
+    if (!this.isDropped) this.room.send('torch', { isOn: !isShining(this.torch) });
+  }
+
   /** Move, and pass it on to the server. While disconnected you're stuck, as others see you. */
   frame(input: MoveInput, seconds: number): void {
     if (this.isDropped) return;
@@ -132,10 +143,10 @@ export class Connection {
   /** Everyone still hiding. Nobody can see a ghost. */
   seeOthers(): OtherView[] {
     const now = nowInSeconds();
-    return [...this.others].flatMap(([id, { slot, player, isCrouched, isCaught }]) => {
+    return [...this.others].flatMap(([id, { slot, player, isCrouched, isCaught, torch }]) => {
       const pose = isCaught ? null : player.poseAt(now);
       const isHolding = this.items.some((item) => item.heldBy === id);
-      return pose ? [{ slot, pose, isCrouched, isHolding }] : [];
+      return pose ? [{ slot, pose, isCrouched, isHolding, torch }] : [];
     });
   }
 
@@ -171,18 +182,22 @@ export class Connection {
       if (id === this.room.sessionId) {
         this.prediction.confirm(player, player.lastBatch);
         const isNewRound = this.isCaught && !player.isCaught;
+        const isJustCaught = !this.isCaught && player.isCaught;
         this.isCaught = player.isCaught;
+        this.torch = player.torch as TorchMode;
+        if (isJustCaught) this.onCaught();
         if (isNewRound) this.onNewRound();
         return;
       }
       let other = this.others.get(id);
       if (!other) {
-        other = { slot: player.slot, player: new OtherPlayer(), isCrouched: false, isCaught: false };
+        other = { slot: player.slot, player: new OtherPlayer(), isCrouched: false, isCaught: false, torch: 'off' };
         this.others.set(id, other);
       }
       other.player.update(player, now);
       other.isCrouched = player.isCrouched;
       other.isCaught = player.isCaught;
+      other.torch = player.torch as TorchMode;
     });
     state.items.forEach((item, i) => this.receiveItem(item, i, now));
     this.monster.update(state.monster, now);

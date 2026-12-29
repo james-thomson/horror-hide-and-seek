@@ -2,7 +2,7 @@
 
 A first-person horror hide and seek for 1–4 players on a home network. The full plan is in [docs/brief.md](docs/brief.md).
 
-**So far: step 4.** Up to four of you are in one dark, two-storey house, and so is the monster. You can crouch, hide in the dark and throw things. Sound, the torch and jump scares are still to come.
+**So far: step 5.** Up to four of you are in one dark, two-storey house, and so is the monster. You can crouch, hide in the dark, throw things and use a torch. Wear headphones: you can hear where it is.
 
 ## Play it
 
@@ -22,6 +22,9 @@ The monster wakes upstairs about 12 seconds after a round starts. It wanders fro
 - **Darkness:** in the dark it can only see you from about 2 metres, or 4.5 once it's chasing you. The eye at the bottom of the screen closes when the dark hides you.
 - **Throwing:** there are cups, tins, blocks and balls around the house. The monster goes to see what made the crash, unless it can already see someone. The harder it lands, the further it carries.
 
+- **Torch:** it lights up a narrow patch, but while it's on the monster can see you as if you stood in the light. It flickers, then dies for a few seconds, and you never know when. Short bursts make it last.
+- **Listening:** you can hear its breathing and footsteps, even through the ceiling, and your heart beats faster as it gets near. Your own footsteps are as loud to you as they are to it.
+
 If it catches you, you're a ghost: you can still walk around, but nobody sees or hears you. Once everyone is caught, a new round starts. There's no way to win yet.
 
 If a phone drops off the Wi-Fi, its player stands still and keeps their place for 15 seconds while it reconnects.
@@ -32,7 +35,14 @@ If a phone drops off the Wi-Fi, its player stands still and keeps their place fo
 | Look | Right thumb | Mouse |
 | Crouch | Crouch button, on and off | C, on and off |
 | Grab, throw | The button that appears when something's in reach | E or click |
+| Torch | Torch button | F |
 | Leave | "Get me out" | Esc, then "Get me out" |
+
+**Scares**, on the start screen, is set separately on each phone:
+
+- **Gentle** has no jump scares. If you're caught, the screen just fades to black. Everything is quieter too, but the monster still looks and plays the same.
+- **Scary** is how it's meant to be.
+- **Terrifying** is louder, and you'll hear things that aren't there.
 
 Add `?stats` to the address to see the frame rate, which room you're in, how well lit you are, and where the monster is and what it's doing.
 
@@ -65,15 +75,15 @@ Or run `npm run play` in Windows itself and say yes when the firewall asks.
 
 ```sh
 npm run dev    # reloads as you edit
-npm test       # checks the house, the movement rules, throwing, the monster and the multiplayer
+npm test       # checks the house, the movement rules, throwing, the torch, the monster, the sounds and the multiplayer
 ```
 
 - `src/shared` is the house plan, the furniture, how dark each spot is, what you can throw and how players move. It has no 3D code, because the phones and the server both use it.
-- `src/server` runs the shared house. Phones send how they pushed, and the server decides where that takes them. It runs the monster too: `senses.ts` is what it can see and hear, `monster.ts` is how it behaves, and `paths.ts` finds its way round. `items.ts` and `flight.ts` look after thrown things. The numbers to tweak are at the top of the first two.
-- `src/client` is everything on the phone: drawing, controls, the start screen and the connection. It moves you straight away, then checks with the server.
+- `src/server` runs the shared house. Phones send how they pushed, and the server decides where that takes them. It runs the monster too: `senses.ts` is what it can see and hear, `monster.ts` is how it behaves, and `paths.ts` finds its way round. `items.ts` and `flight.ts` look after thrown things, and `torch.ts` decides when torches die. The numbers to tweak are at the top of the first two.
+- `src/client` is everything on the phone: drawing, controls, the start screen and the connection. It moves you straight away, then checks with the server. `sound/soundscape.ts` decides what you hear, and `scares.ts` holds the scare levels.
 
 `npm run dev` starts two things: the page on port 5173 and the multiplayer server on 2567. Phones only need 5173, because the page passes multiplayer traffic along.
 
 To change the house, edit `src/shared/house.ts` and `src/shared/furniture.ts`. Things to throw are in `src/shared/throwables.ts`. The tests tell you if a sofa blocks a doorway or a room can't be reached.
 
-Models and textures are credited in [public/CREDITS.md](public/CREDITS.md).
+Models, textures and sounds are credited in [public/CREDITS.md](public/CREDITS.md).

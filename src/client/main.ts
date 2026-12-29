@@ -4,13 +4,19 @@ import { floorAt, roomAt } from '../shared/house';
 import { exposure, type Body } from '../shared/light';
 import { SPAWN } from '../shared/movement';
 import { MAX_PLAYERS } from '../shared/protocol';
+import { isShining } from '../shared/state';
 import { THROWABLES } from '../shared/throwables';
 import { Connection, explainFailure } from './connection';
 import { Controls, lockMouse } from './controls';
+import { blackness, isFaceShowing, isScareLevel, isStunned, type ScareLevel } from './scares';
+import { recall, remember } from './settings';
 import { Smoothness } from './smoothness';
+import { Soundscape } from './sound/soundscape';
+import { HeadphoneSpeaker } from './sound/speaker';
 import { World } from './world';
 
 const BRIGHTNESS_KEY = 'brightness';
+const SCARES_KEY = 'scares';
 /** After a hiccup, carry on from where you were instead of leaping ahead. */
 const LONGEST_FRAME = 0.1;
 /** How often to check how well hidden you are. */
@@ -26,6 +32,9 @@ const canvas = find<HTMLCanvasElement>('view');
 const cover = find('cover');
 const startButton = find<HTMLButtonElement>('start');
 const leaveButton = find<HTMLButtonElement>('leave');
+const scares = find<HTMLSelectElement>('scares');
+const torchButton = find<HTMLButtonElement>('torch');
+const blackout = find('blackout');
 const brightness = find<HTMLInputElement>('brightness');
 const stats = find('stats');
 const company = find('company');
@@ -39,22 +48,6 @@ const showStats = new URLSearchParams(location.search).has('stats');
 
 const isTouch = matchMedia('(pointer: coarse)').matches;
 document.body.classList.toggle('touch', isTouch);
-
-function rememberedBrightness(): string {
-  try {
-    return localStorage.getItem(BRIGHTNESS_KEY) ?? '1';
-  } catch {
-    return '1';
-  }
-}
-
-function remember(value: string): void {
-  try {
-    localStorage.setItem(BRIGHTNESS_KEY, value);
-  } catch {
-    // Private browsing: it just won't be remembered.
-  }
-}
 
 /** Only touch the page when the words change, because this runs every frame. */
 function say(element: HTMLElement, words: string): void {
@@ -92,16 +85,32 @@ async function goFullScreen(): Promise<void> {
 async function run(): Promise<void> {
   const world = new World(canvas);
   const smoothness = new Smoothness(world.engine);
-  const controls = new Controls(canvas, find('stick'), crouchButton, handButton);
+  const controls = new Controls(canvas, find('stick'), crouchButton, handButton, torchButton);
+  const speaker = new HeadphoneSpeaker();
 
-  brightness.value = rememberedBrightness();
+  brightness.value = recall(BRIGHTNESS_KEY, '1');
   world.setBrightness(Number(brightness.value));
   brightness.addEventListener('input', () => {
     world.setBrightness(Number(brightness.value));
-    remember(brightness.value);
+    remember(BRIGHTNESS_KEY, brightness.value);
   });
 
-  await world.load((done) => { startButton.textContent = `Loading ${Math.round(done * 100)}%`; });
+  await Promise.all([
+    world.load((done) => { startButton.textContent = `Loading ${Math.round(done * 100)}%`; }),
+    speaker.load(),
+  ]);
+  const soundscape = new Soundscape(speaker);
+  const setScares = (level: ScareLevel): void => {
+    scares.value = level;
+    soundscape.level = level;
+  };
+  const remembered = recall(SCARES_KEY, 'scary');
+  setScares(isScareLevel(remembered) ? remembered : 'scary');
+  scares.addEventListener('change', () => {
+    if (!isScareLevel(scares.value)) return;
+    setScares(scares.value);
+    remember(SCARES_KEY, scares.value);
+  });
 
   const startLabel = isTouch ? 'Tap to start' : 'Click to start';
   let connection: Connection | null = null;
@@ -109,12 +118,15 @@ async function run(): Promise<void> {
   let idle = 0;
   let sinceHidingCheck = CHECK_HIDING_EVERY;
   let visible = 0;
+  /** Seconds since it caught you, for the jump scare. */
+  let sinceCaught = Infinity;
 
   const enter = async (): Promise<void> => {
     startButton.disabled = true;
     startButton.textContent = 'Opening the door';
     problem.hidden = true;
     // Browsers only allow these straight after a tap, so don't wait to be let in.
+    speaker.wake();
     if (isTouch) void goFullScreen();
     else lockMouse(canvas);
     try {
@@ -132,6 +144,19 @@ async function run(): Promise<void> {
       controls.crouch(false);
     };
     connection.onNewRound = startAtTheDoor;
+    connection.onCaught = () => {
+      sinceCaught = 0;
+      soundscape.caught();
+      if (isFaceShowing(0, soundscape.level)) navigator.vibrate?.([400, 60, 500]);
+    };
+    connection.onCrash = (noise) => soundscape.crash(noise);
+    controls.onTorch = () => {
+      if (!connection || connection.isCaught) return;
+      if (connection.torch === 'dead') soundscape.rattle();
+      else connection.switchTorch();
+    };
+    sinceCaught = Infinity;
+    soundscape.begin();
     controls.onHand = () => {
       if (!connection) return;
       const item = connection.itemInReach(controls.read());
@@ -144,6 +169,7 @@ async function run(): Promise<void> {
     leaveButton.hidden = false;
     company.hidden = false;
     crouchButton.hidden = false;
+    torchButton.hidden = false;
     stats.hidden = !showStats;
     smoothness.reset();
   };
@@ -151,6 +177,9 @@ async function run(): Promise<void> {
   const showCover = (message = ''): void => {
     connection = null;
     controls.stop();
+    speaker.sleep();
+    world.showScare(null);
+    blackout.style.opacity = '0';
     world.showOthers([], 0);
     world.showMonster(null, 0);
     world.showItems([], null, 0);
@@ -164,6 +193,7 @@ async function run(): Promise<void> {
     leaveButton.hidden = true;
     company.hidden = true;
     crouchButton.hidden = true;
+    torchButton.hidden = true;
     handButton.hidden = true;
     seen.toggleAttribute('hidden', true);
     stats.hidden = true;
@@ -182,6 +212,11 @@ async function run(): Promise<void> {
     });
   }
 
+  // Quiet while the phone is locked or you're in another tab.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) speaker.sleep();
+    else if (connection) speaker.wake();
+  });
   startButton.addEventListener('click', () => void enter());
   leaveButton.addEventListener('click', () => {
     connection?.leave();
@@ -200,14 +235,17 @@ async function run(): Promise<void> {
     // Before drawing, because changing the sharpness wipes the screen.
     smoothness.frame(world.engine.getDeltaTime() / 1000);
     const before = connection.position;
-    const input = controls.read();
+    sinceCaught += seconds;
+    const stunned = isStunned(sinceCaught);
+    const input = stunned ? { ...controls.read(), right: 0, forward: 0 } : controls.read();
     connection.frame(input, seconds);
-    const player: Body = { ...connection.position, isCrouched: input.isCrouched };
+    const player: Body = { ...connection.position, isCrouched: input.isCrouched, isTorchOn: isShining(connection.torch) };
     const moved = Math.hypot(player.x - before.x, player.z - before.z);
     const monster = connection.seeMonster();
-    world.showOthers(connection.seeOthers(), seconds);
+    const others = connection.seeOthers();
+    world.showOthers(others, seconds);
     world.showMonster(monster, seconds);
-    const { isCaught, isHolding } = connection;
+    const { isCaught, isHolding, torch } = connection;
     const inReach = connection.itemInReach(input);
     world.showItems(connection.seeItems(), inReach, seconds);
     handButton.hidden = !isHolding && inReach === null;
@@ -222,8 +260,14 @@ async function run(): Promise<void> {
     // SVG has no `hidden` property, only the attribute.
     seen.toggleAttribute('hidden', isCaught);
     document.body.classList.toggle('ghost', isCaught);
-    say(fate, describeFate(connection));
-    world.render(player, controls.yaw, controls.pitch, moved, seconds);
+    torchButton.hidden = isCaught;
+    torchButton.setAttribute('aria-pressed', String(isShining(torch)));
+    say(fate, stunned ? '' : describeFate(connection));
+    world.showScare(isFaceShowing(sinceCaught, soundscape.level) ? sinceCaught : null);
+    blackout.style.opacity = blackness(sinceCaught, soundscape.level).toFixed(2);
+    world.render(player, controls.yaw, controls.pitch, moved, seconds, torch);
+    speaker.listenFrom(world.head, controls.yaw);
+    soundscape.update({ you: player, yaw: controls.yaw, torch, isCaught, monster, others }, seconds);
     say(company, connection.isDropped
       ? 'Lost the connection. Trying to get back in'
       : describeCompany(connection));

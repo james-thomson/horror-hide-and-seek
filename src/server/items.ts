@@ -15,6 +15,8 @@ const LOFT = 0.2;
 const BELOW_EYES = 0.15;
 
 export interface Crash {
+  /** Its place in THROWABLES. */
+  readonly item: number;
   readonly at: Readonly<Vec3>;
   /** Metres a second. */
   readonly impact: number;
@@ -58,7 +60,7 @@ export class Items {
     for (const [item, flight] of this.flights) {
       const impact = flight.advance(seconds);
       item.assign({ ...flight.position });
-      if (impact > 0) crashes.push({ at: { ...flight.position }, impact });
+      if (impact > 0) crashes.push({ item: this.items.indexOf(item), at: { ...flight.position }, impact });
       if (flight.isOver) this.flights.delete(item);
     }
     return crashes;

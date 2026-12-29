@@ -9,6 +9,7 @@ import { PLAYER_HEIGHT, PLAYER_RADIUS } from '../../shared/movement';
 import type { Pose } from '../otherPlayer';
 import { skylightAround } from '../../shared/light';
 import { LIGHT_COUNT } from './materials';
+import { catchTorchlight } from './torchlight';
 
 export type Colour = readonly [number, number, number];
 
@@ -43,12 +44,16 @@ export abstract class Walker {
   private lightWanted = 0;
   private sinceLight = 0;
 
-  /** `strideRate` is how far the legs swing, in radians, for each metre travelled. */
-  constructor(protected readonly scene: Scene, name: string, private readonly strideRate: number) {
+  /**
+   * `strideRate` is how far the legs swing, in radians, for each metre travelled.
+   * `torchShine` is how much of a torch's light it gives back.
+   */
+  constructor(protected readonly scene: Scene, name: string, private readonly strideRate: number, torchShine = 1) {
     this.root = new TransformNode(name, scene);
     this.material = new StandardMaterial(name, scene);
     this.material.maxSimultaneousLights = LIGHT_COUNT;
     this.material.specularColor = new Color3(0.03, 0.03, 0.03);
+    catchTorchlight(this.material, 'material', torchShine);
     this.root.setEnabled(false);
   }
 

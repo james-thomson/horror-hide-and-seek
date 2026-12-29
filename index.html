@@ -10,6 +10,7 @@
   <body>
     <canvas id="view"></canvas>
     <div id="vignette"></div>
+    <div id="blackout"></div>
     <div id="stick" hidden><span></span></div>
     <div id="company" role="status" hidden></div>
     <div id="fate" role="status"></div>
@@ -19,18 +20,31 @@
     </svg>
     <button id="hand" class="act" type="button" tabindex="-1" hidden><span id="hand-words"></span><kbd>E</kbd></button>
     <button id="crouch" class="act" type="button" tabindex="-1" aria-pressed="false" hidden><span>Crouch</span><kbd>C</kbd></button>
+    <button id="torch" class="act" type="button" tabindex="-1" aria-pressed="false" hidden><span>Torch</span><kbd>F</kbd></button>
     <pre id="stats" hidden></pre>
     <button id="leave" type="button" hidden>Get me out</button>
 
     <main id="cover">
-      <h1>Horror hide and seek</h1>
-      <p class="for-touch">Left thumb walks. Push further to go faster. Right thumb looks around.</p>
-      <p class="for-touch">Crouch behind things and keep to the dark. The eye closes when you're hidden.</p>
-      <p class="for-mouse">WASD walks, the mouse looks. Hold Shift to run or X to creep. C crouches. E or a click grabs and throws. Esc frees the mouse.</p>
-      <p class="for-mouse">Crouch behind things and keep to the dark. The eye closes when you're hidden.</p>
-      <label>Brightness <input id="brightness" type="range" min="0.4" max="3" step="0.1" value="1" /></label>
-      <p id="problem" role="alert" hidden></p>
-      <button id="start" type="button" disabled>Loading</button>
+      <div>
+        <h1>Horror hide and seek</h1>
+        <p class="for-touch">Left thumb walks. Push further to go faster. Right thumb looks around.</p>
+        <p class="for-touch">Crouch behind things and keep to the dark. The eye closes when you're hidden. Your torch gives you away.</p>
+        <p class="for-mouse">WASD walks, the mouse looks. Hold Shift to run or X to creep. C crouches. E or a click grabs and throws. F is your torch. Esc frees the mouse.</p>
+        <p class="for-mouse">Crouch behind things and keep to the dark. The eye closes when you're hidden. Your torch gives you away.</p>
+        <p>Wear headphones, so you can hear where it is.</p>
+      </div>
+      <div>
+        <label>Scares
+          <select id="scares">
+            <option value="gentle">Gentle: no jump scares</option>
+            <option value="scary" selected>Scary</option>
+            <option value="terrifying">Terrifying</option>
+          </select>
+        </label>
+        <label>Brightness <input id="brightness" type="range" min="0.4" max="3" step="0.1" value="1" /></label>
+        <p id="problem" role="alert" hidden></p>
+        <button id="start" type="button" disabled>Loading</button>
+      </div>
     </main>
 
     <div id="turn">Turn your phone sideways to play.</div>

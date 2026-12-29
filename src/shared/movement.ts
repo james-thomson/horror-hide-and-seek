@@ -47,6 +47,9 @@ export function speedForPush(push: number): number {
   return MAX_SPEED * clamp(push, 0, 1) ** 1.4;
 }
 
+/** From 0 to 1. Creeping is nearly silent, and you hear your own feet as loudly as the monster does. */
+export const footstepLoudness = (speed: number): number => Math.min(1, speed / MAX_SPEED) ** 1.7;
+
 export const eyeHeight = (isCrouched: boolean): number => (isCrouched ? CROUCHED_EYE_HEIGHT : EYE_HEIGHT);
 
 export function groundHeight(x: number, y: number, z: number): number {

@@ -1,13 +1,14 @@
 import { CloseCode, Room, type Client } from '@colyseus/core';
 import { floorY } from '../shared/house';
 import { movePlayer, SPAWNS } from '../shared/movement';
-import { isGrab, isMoveBatch, isThrow, MAX_PLAYERS, RECONNECT_SECONDS, UPDATES_PER_SECOND } from '../shared/protocol';
-import { HouseState, PlayerState } from '../shared/state';
+import { isGrab, isMoveBatch, isThrow, isTorchSwitch, MAX_PLAYERS, RECONNECT_SECONDS, UPDATES_PER_SECOND, type CrashNoise } from '../shared/protocol';
+import { HouseState, isShining, PlayerState } from '../shared/state';
 import { Items } from './items';
 import { Monster } from './monster';
 import { Paths } from './paths';
 import { CRASH_LASTS, crashReach, noiseReach } from './senses';
 import { TimeAllowance } from './timeAllowance';
+import { Torch } from './torch';
 
 /** How long everyone sees that they've all been caught before the next round. */
 export const BETWEEN_ROUNDS = 6;
@@ -32,6 +33,7 @@ export class HouseRoom extends Room<{ state: HouseState }> {
   private readonly allowances = new Map<string, TimeAllowance>();
   /** Seconds until the monster can notice each new arrival. */
   private readonly arriving = new Map<string, number>();
+  private readonly torches = new Map<string, Torch>();
   private readonly items = new Items(this.state.items);
   private paths!: Paths;
   private monster!: Monster;
@@ -50,6 +52,10 @@ export class HouseRoom extends Room<{ state: HouseState }> {
       const player = this.state.players.get(client.sessionId);
       if (player && isThrow(message)) this.items.throw(client.sessionId, player, message);
     });
+    this.onMessage('torch', (client, message: unknown) => {
+      const player = this.state.players.get(client.sessionId);
+      if (player && !player.isCaught && isTorchSwitch(message)) this.torches.get(client.sessionId)?.switch(message.isOn);
+    });
     if (HouseRoom.allowTeleport) {
       this.onMessage('goTo', (client, to: { x: number; floor: 0 | 1; z: number }) => {
         this.state.players.get(client.sessionId)?.assign({ x: to.x, y: floorY(to.floor), z: to.z });
@@ -63,7 +69,8 @@ export class HouseRoom extends Room<{ state: HouseState }> {
     const slot = SPAWNS.findIndex((_, i) => !taken.has(i));
     const spawn = SPAWNS[slot];
     if (!spawn) throw new Error('The house is full');
-    this.state.players.set(client.sessionId, new PlayerState().assign({ slot, ...spawn, yaw: 0, isCrouched: false, lastBatch: 0, isCaught: false }));
+    this.state.players.set(client.sessionId, new PlayerState().assign({ slot, ...spawn, yaw: 0, isCrouched: false, lastBatch: 0, isCaught: false, torch: 'off' }));
+    this.torches.set(client.sessionId, new Torch());
     this.allowances.set(client.sessionId, new TimeAllowance(nowInSeconds()));
     this.arriving.set(client.sessionId, ARRIVING);
   }
@@ -81,6 +88,7 @@ export class HouseRoom extends Room<{ state: HouseState }> {
     this.state.players.delete(client.sessionId);
     this.allowances.delete(client.sessionId);
     this.arriving.delete(client.sessionId);
+    this.torches.delete(client.sessionId);
   }
 
   /** Moves the house on. Runs by itself, many times a second. */
@@ -93,16 +101,25 @@ export class HouseRoom extends Room<{ state: HouseState }> {
       if (left > seconds) this.arriving.set(id, left - seconds);
       else this.arriving.delete(id);
     }
-    for (const { at, impact } of this.items.advance(seconds)) {
-      this.monster.hear(at, crashReach(impact), CRASH_LASTS);
+    for (const { item, at, impact } of this.items.advance(seconds)) {
+      const reach = crashReach(impact);
+      if (reach === 0) continue;
+      this.monster.hear(at, reach, CRASH_LASTS);
+      this.broadcast('crash', { item, ...at, impact } satisfies CrashNoise);
+    }
+    for (const [id, player] of players) {
+      const torch = this.torches.get(id)!;
+      torch.update(seconds);
+      player.torch = torch.mode;
     }
     const prey = players
       .filter(([id]) => this.canBeNoticed(id))
-      .map(([id, { x, y, z, isCrouched }]) => ({ id, x, y, z, isCrouched }));
+      .map(([id, { x, y, z, isCrouched }]) => ({ id, x, y, z, isCrouched, isTorchOn: isShining(this.torches.get(id)!.mode) }));
     for (const id of this.monster.update(seconds, prey)) {
       const player = this.state.players.get(id)!;
       player.isCaught = true;
       this.items.drop(id, player);
+      this.replaceTorch(id, player);
     }
     this.showMonster();
 
@@ -120,9 +137,16 @@ export class HouseRoom extends Room<{ state: HouseState }> {
     this.monster = new Monster(this.paths);
     this.showMonster();
     this.items.tidy();
-    for (const player of this.state.players.values()) {
+    for (const [id, player] of this.state.players.entries()) {
       player.assign({ ...SPAWNS[player.slot]!, isCrouched: false, isCaught: false });
+      this.replaceTorch(id, player);
     }
+  }
+
+  private replaceTorch(id: string, player: PlayerState): void {
+    const torch = new Torch();
+    this.torches.set(id, torch);
+    player.torch = torch.mode;
   }
 
   private showMonster(): void {

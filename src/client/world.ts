@@ -8,18 +8,26 @@ import type { Vec3 } from '../shared/geometry';
 import type { Body } from '../shared/light';
 import { eyeHeight } from '../shared/movement';
 import { MAX_PLAYERS } from '../shared/protocol';
+import { isShining, type TorchMode } from '../shared/state';
 import type { MonsterView, OtherView } from './connection';
 import { buildFurniture } from './scene/builtFurniture';
-import { Figure } from './scene/figure';
+import { Figure, TORCH_DIP } from './scene/figure';
 import { buildHouse } from './scene/houseMesh';
 import { placeModels } from './scene/models';
 import { MonsterFigure } from './scene/monsterFigure';
 import { createNight, hangWindows, type Night } from './scene/night';
+import { distanceToWall, OthersTorch } from './scene/othersTorch';
+import { ScareFace } from './scene/scareFace';
+import { beams, torchStrength } from './scene/torchlight';
 import { ThrowableMeshes, type ItemPlace } from './scene/throwableMeshes';
 
 const DARKNESS = new Color3(0.006, 0.008, 0.014);
 /** Stairs move your feet in jumps, and crouching is sudden. Your head follows more gently. */
 const HEAD_FOLLOW = 14;
+const YOUR_TORCH = { right: 0.16, down: 0.2, brightness: 2.6, reach: 14 };
+const THEIR_TORCH = { brightness: 2 };
+/** Your hand trails behind your eyes. */
+const TORCH_FOLLOW = 11;
 
 /** Everything you see. Knows nothing about rules or controls. */
 export class World {
@@ -30,6 +38,9 @@ export class World {
   private figures: readonly Figure[] = [];
   private monster: MonsterFigure | null = null;
   private throwables: ThrowableMeshes | null = null;
+  private torches: readonly OthersTorch[] = [];
+  private scareFace: ScareFace | null = null;
+  private readonly torchAim = { yaw: 0, pitch: 0 };
   private headY = eyeHeight(false);
   private stride = 0;
 
@@ -75,7 +86,9 @@ export class World {
       this.figures = Array.from({ length: MAX_PLAYERS }, (_, slot) => new Figure(this.scene, slot));
       this.monster = new MonsterFigure(this.scene);
       this.throwables = new ThrowableMeshes(this.scene, this.camera, this.figures);
-      await Promise.all([...this.figures, this.monster, this.throwables].map((thing) => thing.prepare()));
+      this.torches = this.figures.map((_, slot) => new OthersTorch(this.scene, slot));
+      this.scareFace = new ScareFace(this.scene, this.camera);
+      await Promise.all([...this.figures, this.monster, this.throwables, ...this.torches, this.scareFace].map((thing) => thing.prepare()));
       await this.scene.whenReadyAsync();
     } finally {
       clearInterval(ticker);
@@ -92,7 +105,20 @@ export class World {
     this.headY = feet.y + eyeHeight(false);
   }
 
+  /** Where your eyes and ears are. */
+  get head(): Readonly<Vec3> {
+    const { x, y, z } = this.camera.position;
+    return { x, y, z };
+  }
+
+  /** Give the seconds since it caught you, or null if it hasn't. */
+  showScare(since: number | null): void {
+    if (since === null) this.scareFace?.hide();
+    else this.scareFace?.lunge(since);
+  }
+
   showOthers(others: readonly OtherView[], seconds: number): void {
+    this.showTheirTorches(others);
     this.figures.forEach((figure, slot) => {
       const other = others.find((o) => o.slot === slot);
       if (other) figure.showDoing(other, seconds);
@@ -115,7 +141,44 @@ export class World {
     this.monster.show(view.pose, seconds);
   }
 
-  render(feet: Body, yaw: number, pitch: number, distanceMoved: number, seconds: number): void {
+  /** Everybody's torch can be seen, but only the nearest lights up what it shines on. */
+  private showTheirTorches(others: readonly OtherView[]): void {
+    const { x, y, z } = this.camera.position;
+    const lit = others.filter((other) => isShining(other.torch)).map((other) => ({ other, from: Figure.torchAt(other) }));
+    const howFar = ({ from }: typeof lit[number]): number => Math.hypot(from.x - x, from.y - y, from.z - z);
+    lit.sort((a, b) => howFar(a) - howFar(b));
+    this.torches.forEach((torch, slot) => { if (!lit.some(({ other }) => other.slot === slot)) torch.hide(); });
+    const beam = beams[1]!;
+    beam.from[3] = 0;
+    lit.forEach(({ other, from }, i) => {
+      const { yaw } = other.pose;
+      const along = { x: Math.sin(yaw) * Math.cos(TORCH_DIP), y: -Math.sin(TORCH_DIP), z: Math.cos(yaw) * Math.cos(TORCH_DIP) };
+      const reach = distanceToWall(from, along);
+      const strength = torchStrength(other.torch, performance.now() / 1000);
+      this.torches[other.slot]!.show(from, yaw, TORCH_DIP, reach, strength);
+      if (i > 0) return;
+      beam.from.set([from.x, from.y, from.z, strength * THEIR_TORCH.brightness]);
+      beam.along.set([along.x, along.y, along.z, reach]);
+    });
+  }
+
+  private shineYourTorch(torch: TorchMode, yaw: number, pitch: number, seconds: number): void {
+    const follow = 1 - Math.exp(-TORCH_FOLLOW * seconds);
+    const aim = this.torchAim;
+    aim.yaw += Math.atan2(Math.sin(yaw - aim.yaw), Math.cos(yaw - aim.yaw)) * follow;
+    aim.pitch += (pitch - aim.pitch) * follow;
+    const { x, y, z } = this.camera.position;
+    const beam = beams[0]!;
+    beam.from.set([
+      x + Math.cos(yaw) * YOUR_TORCH.right, y - YOUR_TORCH.down, z - Math.sin(yaw) * YOUR_TORCH.right,
+      torchStrength(torch, performance.now() / 1000) * YOUR_TORCH.brightness,
+    ]);
+    // It's held below your eyes, so tip it up a little to shine where you're looking.
+    const tilt = aim.pitch - 0.04;
+    beam.along.set([Math.sin(aim.yaw) * Math.cos(tilt), -Math.sin(tilt), Math.cos(aim.yaw) * Math.cos(tilt), YOUR_TORCH.reach]);
+  }
+
+  render(feet: Body, yaw: number, pitch: number, distanceMoved: number, seconds: number, torch: TorchMode = 'off'): void {
     this.headY += (feet.y + eyeHeight(feet.isCrouched) - this.headY) * (1 - Math.exp(-HEAD_FOLLOW * seconds));
     this.stride += distanceMoved;
     const speed = seconds > 0 ? distanceMoved / seconds : 0;
@@ -128,6 +191,7 @@ export class World {
     );
     this.camera.rotation.set(pitch, yaw, 0);
     this.night.eyes.position.copyFrom(this.camera.position);
+    this.shineYourTorch(torch, yaw, pitch, seconds);
     this.scene.render();
   }
 }

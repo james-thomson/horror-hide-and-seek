@@ -126,10 +126,13 @@ const LIT = 0.6;
 /** Someone in the house: where their feet are, and whether they're keeping low. */
 export interface Body extends Readonly<Vec3> {
   readonly isCrouched: boolean;
+  readonly isTorchOn?: boolean;
 }
 
 /** How well lit somebody is, from 0 (hidden by the dark) to 1 (in plain sight). */
-export function exposure({ x, y, z, isCrouched }: Body): number {
+export function exposure({ x, y, z, isCrouched, isTorchOn }: Body): number {
+  // However dark the corner, a torch gives you away.
+  if (isTorchOn) return 1;
   const eyes = eyeHeight(isCrouched);
   if ([0.5, 0.95].some((part) => isMoonlit({ x, y: y + eyes * part, z }))) return 1;
   const light = skylightAround({

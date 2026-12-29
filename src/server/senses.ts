@@ -1,8 +1,8 @@
 import { FURNITURE_BLOCKERS } from '../shared/furniture';
-import { segmentHitsBox, type Box, type Vec3 } from '../shared/geometry';
+import { isOpen, type Box, type Vec3 } from '../shared/geometry';
 import { STRUCTURE_OCCLUDERS } from '../shared/house';
 import { exposure, type Body } from '../shared/light';
-import { MAX_SPEED } from '../shared/movement';
+import { footstepLoudness } from '../shared/movement';
 
 /*
  * What the monster can see and hear. All distances are in metres.
@@ -37,8 +37,6 @@ const MUFFLED = 1.5;
 const SIGHT_BLOCKERS: readonly Box[] = [...STRUCTURE_OCCLUDERS, ...FURNITURE_BLOCKERS];
 
 const raise = (feet: Readonly<Vec3>, height: number): Vec3 => ({ x: feet.x, y: feet.y + height, z: feet.z });
-const isOpen = (from: Vec3, to: Vec3, blockers: readonly Box[]): boolean =>
-  !blockers.some((box) => segmentHitsBox(from, to, box));
 
 export const distanceBetween = (a: Readonly<Vec3>, b: Readonly<Vec3>): number =>
   Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
@@ -82,7 +80,7 @@ export function canCatch(monster: Readonly<Vec3>, player: Readonly<Vec3>): boole
 
 /** How far off you can be heard. Creeping is nearly silent and running carries across the house. */
 export function noiseReach(speed: number): number {
-  return SPRINT_REACH * Math.min(1, speed / MAX_SPEED) ** 1.7;
+  return SPRINT_REACH * footstepLoudness(speed);
 }
 
 /** How far off you can hear something land. */

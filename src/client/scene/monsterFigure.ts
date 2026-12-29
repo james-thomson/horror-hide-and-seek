@@ -26,6 +26,8 @@ const HIP = 1.13;
 const SHOULDER = 0.64;
 const ARM = 1.05;
 const STRIDE = 1.7;
+/** Even in a torch beam it's mostly a shape against the wall behind. */
+const TORCH_SHINE = 0.3;
 
 /** How far it stoops, and how far its arms reach out in front, in radians. */
 const STANCE: Record<Mood, { readonly stoop: number; readonly reach: number }> = {
@@ -45,7 +47,7 @@ export class MonsterFigure extends Walker {
   private reach = STANCE.wandering.reach;
 
   constructor(scene: Scene) {
-    super(scene, 'monster', STRIDE);
+    super(scene, 'monster', STRIDE, TORCH_SHINE);
     const limb = (length: number, radius: number): Mesh => place(
       paint(CreateCapsule('part', { height: length, radius, tessellation: 8, capSubdivisions: 2 }, scene), HIDE), 0, -length / 2, 0);
 

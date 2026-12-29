@@ -58,3 +58,7 @@ export function segmentHitsBox(from: Vec3, to: Vec3, box: Box): boolean {
 }
 
 const PARALLEL = 1e-9;
+
+/** Is there nothing in the way between these two points? */
+export const isOpen = (from: Vec3, to: Vec3, blockers: readonly Box[]): boolean =>
+  !blockers.some((box) => segmentHitsBox(from, to, box));

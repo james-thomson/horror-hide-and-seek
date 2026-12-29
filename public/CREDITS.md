@@ -1,4 +1,4 @@
-# Models and textures
+# Models, textures and sounds
 
 Everything here is CC0 (public domain), so credit isn't required. These people deserve it anyway.
 
@@ -43,3 +43,20 @@ Fetched from the `fitout-assets` npm package, then simplified for phones. Licenc
 ## Kenney
 
 The `kenney-*` models come from the Furniture Kit, https://kenney.nl/assets/furniture-kit, rescaled to real-world sizes.
+
+## Sounds
+
+The recordings in `sounds` come from the `game-sound-effects` npm package (https://github.com/ChrisWu132/game-sfx), which trims and levels CC0 sounds from other packs. The heartbeat is made by the game itself.
+
+| File | From |
+| --- | --- |
+| `step-*`, `monster-step-*`, `ball-*`, `tin-*`, `block-*`, `cup-*` | Kenney, Impact Sounds, https://kenney.nl/assets/impact-sounds |
+| `creak-*` | Kenney, RPG Audio, https://kenney.nl/assets/rpg-audio |
+| `sting-seen`, `sting-low` | Horror Hit Soundpack 1, https://opengameart.org/content/horror-hit-soundpack-1 |
+| `sting-caught` | Jumpscare Sound, https://opengameart.org/content/jumpscare-sound |
+| `breath-close` | 80 CC0 creature SFX 2, OpenGameArt |
+| `breathing` | Breathing tired, OpenGameArt |
+| `growl` | Monster or beast sounds, OpenGameArt |
+| `scream` | Owlish Media Sound Effects, OpenGameArt |
+| `wind` | Wind, OpenGameArt |
+| `torch-on`, `torch-off` | Circuit Breaker, OpenGameArt |
