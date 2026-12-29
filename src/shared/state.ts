@@ -12,6 +12,7 @@ export const PlayerState = schema({
   y: t.float64(),
   z: t.float64(),
   yaw: t.float32(),
+  isCrouched: t.boolean(),
   /** The last batch of moves the server has applied for this player. */
   lastBatch: t.uint32(),
   /** The monster got them. They're a ghost until the round ends. */
@@ -32,9 +33,20 @@ export const MonsterState = schema({
 }, 'MonsterState');
 export type MonsterState = SchemaType<typeof MonsterState>;
 
+export const ItemState = schema({
+  x: t.float32(),
+  y: t.float32(),
+  z: t.float32(),
+  /** Session id of whoever has it, or empty. While it's held, the position means nothing. */
+  heldBy: t.string(),
+}, 'ItemState');
+export type ItemState = SchemaType<typeof ItemState>;
+
 export const HouseState = schema({
   /** By session id. */
   players: t.map(PlayerState),
   monster: MonsterState,
+  /** In the same order as THROWABLES. */
+  items: t.array(ItemState),
 }, 'HouseState');
 export type HouseState = SchemaType<typeof HouseState>;

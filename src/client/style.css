@@ -121,6 +121,53 @@ input[type='range'] { width: 11rem; height: 2rem; accent-color: #b9c2d6; }
   background: rgb(217 221 230 / calc(0.16 + 0.4 * var(--push, 0)));
 }
 
+/* Crouch, and grab or throw, under the right thumb. */
+.act {
+  position: fixed;
+  right: max(1.4rem, env(safe-area-inset-right));
+  bottom: max(1.4rem, env(safe-area-inset-bottom));
+  width: 84px;
+  height: 84px;
+  padding: 0.3rem;
+  display: grid;
+  place-content: center;
+  border: 1.5px solid rgb(217 221 230 / 0.35);
+  border-radius: 50%;
+  background: rgb(5 7 12 / 0.5);
+  font-size: 0.95rem;
+  line-height: 1.15;
+  text-align: center;
+  touch-action: none;
+}
+#hand { right: calc(max(1.4rem, env(safe-area-inset-right)) + 100px); }
+.act[aria-pressed='true'] { background: rgb(217 221 230 / 0.8); color: var(--night); }
+.act:active { border-color: var(--ink); }
+.act kbd { font: 0.75rem ui-monospace, monospace; opacity: 0.7; }
+.touch .act kbd { display: none; }
+
+/* Open in the light, closed in the dark. */
+#seen {
+  position: fixed;
+  bottom: max(1.2rem, env(safe-area-inset-bottom));
+  left: 50%;
+  translate: -50%;
+  width: 48px;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-linecap: round;
+  opacity: calc(0.4 + 0.5 * var(--open, 0));
+}
+#seen .open {
+  transform-origin: 24px 14px;
+  transform: scaleY(var(--open, 0));
+  opacity: min(1, calc(var(--open, 0) * 4));
+  transition: transform 0.2s, opacity 0.2s;
+}
+#seen .open circle { fill: var(--ink); stroke: none; }
+#seen .lid { opacity: calc(1 - var(--open, 0) * 4); transition: opacity 0.2s; }
+
 /* How many of you there are, or that you've been cut off. */
 #company {
   position: fixed;

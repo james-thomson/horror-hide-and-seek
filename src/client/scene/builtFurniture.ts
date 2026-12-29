@@ -3,7 +3,7 @@ import type { Scene } from '@babylonjs/core/scene';
 import { BUILT, FURNITURE, isModel, type BuiltId, type Placement } from '../../shared/furniture';
 import type { Box, Vec3 } from '../../shared/geometry';
 import { floorY } from '../../shared/house';
-import { skylightAt } from './bakedLight';
+import { skylightAt } from '../../shared/light';
 import type { FinishId } from './materials';
 import { SurfaceBuilder, vec } from './surfaceBuilder';
 

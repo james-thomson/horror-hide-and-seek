@@ -5,7 +5,8 @@ import { Color3, Color4 } from '@babylonjs/core/Maths/math.color';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Scene } from '@babylonjs/core/scene';
 import type { Vec3 } from '../shared/geometry';
-import { EYE_HEIGHT } from '../shared/movement';
+import type { Body } from '../shared/light';
+import { eyeHeight } from '../shared/movement';
 import { MAX_PLAYERS } from '../shared/protocol';
 import type { MonsterView, OtherView } from './connection';
 import { buildFurniture } from './scene/builtFurniture';
@@ -14,9 +15,10 @@ import { buildHouse } from './scene/houseMesh';
 import { placeModels } from './scene/models';
 import { MonsterFigure } from './scene/monsterFigure';
 import { createNight, hangWindows, type Night } from './scene/night';
+import { ThrowableMeshes, type ItemPlace } from './scene/throwableMeshes';
 
 const DARKNESS = new Color3(0.006, 0.008, 0.014);
-/** Stairs move your feet in jumps. Your head follows more gently. */
+/** Stairs move your feet in jumps, and crouching is sudden. Your head follows more gently. */
 const HEAD_FOLLOW = 14;
 
 /** Everything you see. Knows nothing about rules or controls. */
@@ -27,7 +29,8 @@ export class World {
   private readonly night: Night;
   private figures: readonly Figure[] = [];
   private monster: MonsterFigure | null = null;
-  private headY = EYE_HEIGHT;
+  private throwables: ThrowableMeshes | null = null;
+  private headY = eyeHeight(false);
   private stride = 0;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -71,7 +74,8 @@ export class World {
       // After the shadows, because they change how everything is drawn.
       this.figures = Array.from({ length: MAX_PLAYERS }, (_, slot) => new Figure(this.scene, slot));
       this.monster = new MonsterFigure(this.scene);
-      await Promise.all([...this.figures, this.monster].map((figure) => figure.prepare()));
+      this.throwables = new ThrowableMeshes(this.scene, this.camera, this.figures);
+      await Promise.all([...this.figures, this.monster, this.throwables].map((thing) => thing.prepare()));
       await this.scene.whenReadyAsync();
     } finally {
       clearInterval(ticker);
@@ -85,15 +89,20 @@ export class World {
   }
 
   placeHead(feet: Readonly<Vec3>): void {
-    this.headY = feet.y + EYE_HEIGHT;
+    this.headY = feet.y + eyeHeight(false);
   }
 
   showOthers(others: readonly OtherView[], seconds: number): void {
     this.figures.forEach((figure, slot) => {
       const other = others.find((o) => o.slot === slot);
-      if (other) figure.show(other.pose, seconds);
+      if (other) figure.showDoing(other, seconds);
       else figure.hide();
     });
+  }
+
+  /** `inReach` is the one you could pick up now. Leave out the places to put everything back. */
+  showItems(places: readonly (ItemPlace | null)[], inReach: number | null, seconds: number): void {
+    this.throwables?.show(places, inReach, seconds);
   }
 
   showMonster(view: MonsterView | null, seconds: number): void {
@@ -106,8 +115,8 @@ export class World {
     this.monster.show(view.pose, seconds);
   }
 
-  render(feet: Readonly<Vec3>, yaw: number, pitch: number, distanceMoved: number, seconds: number): void {
-    this.headY += (feet.y + EYE_HEIGHT - this.headY) * (1 - Math.exp(-HEAD_FOLLOW * seconds));
+  render(feet: Body, yaw: number, pitch: number, distanceMoved: number, seconds: number): void {
+    this.headY += (feet.y + eyeHeight(feet.isCrouched) - this.headY) * (1 - Math.exp(-HEAD_FOLLOW * seconds));
     this.stride += distanceMoved;
     const speed = seconds > 0 ? distanceMoved / seconds : 0;
     const sway = Math.min(1, speed / 2) * 0.022;

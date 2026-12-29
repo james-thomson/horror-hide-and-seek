@@ -10,8 +10,12 @@ import { STAIRS, STOREY_HEIGHT, STRUCTURE_BLOCKERS, stairHeight } from './house'
 
 export const PLAYER_RADIUS = 0.27;
 export const PLAYER_HEIGHT = 1.7;
-export const EYE_HEIGHT = 1.6;
+const EYE_HEIGHT = 1.6;
+/** Low enough to hide behind a sofa, a bed or the kitchen counters. */
+const CROUCHED_EYE_HEIGHT = 0.75;
 export const MAX_SPEED = 3.6;
+/** How much of your usual speed you keep while crouched. */
+const CROUCHED_PACE = 0.4;
 
 /** Tall enough to climb a stair, too short to climb the furniture. */
 const STEP_UP = 0.35;
@@ -24,6 +28,7 @@ export interface MoveInput {
   readonly forward: number;
   /** Radians. 0 looks along +z, and turning right is positive. */
   readonly yaw: number;
+  readonly isCrouched: boolean;
 }
 
 const BLOCKERS: readonly Box[] = [...STRUCTURE_BLOCKERS, ...FURNITURE_BLOCKERS];
@@ -41,6 +46,8 @@ export const SPAWN: Readonly<Vec3> = SPAWNS[0]!;
 export function speedForPush(push: number): number {
   return MAX_SPEED * clamp(push, 0, 1) ** 1.4;
 }
+
+export const eyeHeight = (isCrouched: boolean): number => (isCrouched ? CROUCHED_EYE_HEIGHT : EYE_HEIGHT);
 
 export function groundHeight(x: number, y: number, z: number): number {
   const overStairs = x > STAIRS.x0 && x < STAIRS.x1 && z > STAIRS.z0 && z < STAIRS.z1;
@@ -84,7 +91,7 @@ export function movePlayer(from: Readonly<Vec3>, input: MoveInput, seconds: numb
   const push = Math.min(1, Math.hypot(input.right, input.forward));
   if (push === 0) return position;
 
-  const distance = speedForPush(push) * seconds;
+  const distance = speedForPush(push) * (input.isCrouched ? CROUCHED_PACE : 1) * seconds;
   const sin = Math.sin(input.yaw);
   const cos = Math.cos(input.yaw);
   const length = Math.hypot(input.right, input.forward);

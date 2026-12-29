@@ -1,9 +1,12 @@
 import { Client, CloseCode, ErrorCode, MatchMakeError, type Room } from '@colyseus/sdk';
+import type { Vec3 } from '../shared/geometry';
 import type { MoveInput } from '../shared/movement';
 import { ROOM_NAME, UPDATES_PER_SECOND } from '../shared/protocol';
 import { HouseState, type Mood } from '../shared/state';
+import { pickItem } from '../shared/throwables';
 import { OtherPlayer, type Pose } from './otherPlayer';
 import { Prediction } from './prediction';
+import type { ItemPlace } from './scene/throwableMeshes';
 
 const BETWEEN_SENDS = 1 / UPDATES_PER_SECOND;
 /** Together these keep trying for about as long as the server keeps your place. */
@@ -15,6 +18,21 @@ const nowInSeconds = (): number => performance.now() / 1000;
 export interface OtherView {
   readonly slot: number;
   readonly pose: Pose;
+  readonly isCrouched: boolean;
+  readonly isHolding: boolean;
+}
+
+interface Other {
+  readonly slot: number;
+  readonly player: OtherPlayer;
+  isCrouched: boolean;
+  isCaught: boolean;
+}
+
+interface Item {
+  heldBy: string;
+  /** Only while nobody has it. */
+  loose: OtherPlayer | null;
 }
 
 export interface MonsterView {
@@ -31,7 +49,8 @@ export class Connection {
   isDropped = false;
   isCaught = false;
 
-  private readonly others = new Map<string, { slot: number; player: OtherPlayer; isCaught: boolean }>();
+  private readonly others = new Map<string, Other>();
+  private readonly items: Item[] = [];
   private readonly monster = new OtherPlayer();
   private monsterMood: Mood = 'wandering';
   private readonly prediction: Prediction;
@@ -80,6 +99,25 @@ export class Connection {
     return [...this.others.values()].filter((other) => other.isCaught).length + (this.isCaught ? 1 : 0);
   }
 
+  get isHolding(): boolean {
+    return this.items.some((item) => item.heldBy === this.room.sessionId);
+  }
+
+  /** What you'd pick up if you tried now, as a place in THROWABLES. */
+  itemInReach({ yaw, isCrouched }: MoveInput): number | null {
+    if (this.isCaught || this.isHolding) return null;
+    const now = nowInSeconds();
+    return pickItem({ ...this.position, isCrouched }, yaw, this.items.map((item) => item.loose?.poseAt(now) ?? null));
+  }
+
+  grab(item: number): void {
+    if (!this.isDropped) this.room.send('grab', { item });
+  }
+
+  throw(yaw: number, pitch: number): void {
+    if (!this.isDropped) this.room.send('throw', { yaw, pitch });
+  }
+
   /** Move, and pass it on to the server. While disconnected you're stuck, as others see you. */
   frame(input: MoveInput, seconds: number): void {
     if (this.isDropped) return;
@@ -87,16 +125,29 @@ export class Connection {
     this.sinceSend += seconds;
     if (this.sinceSend < BETWEEN_SENDS) return;
     this.sinceSend %= BETWEEN_SENDS;
-    const batch = this.prediction.takeBatch(input.yaw);
+    const batch = this.prediction.takeBatch(input.yaw, input.isCrouched);
     if (batch) this.room.send('move', batch);
   }
 
   /** Everyone still hiding. Nobody can see a ghost. */
   seeOthers(): OtherView[] {
     const now = nowInSeconds();
-    return [...this.others.values()].flatMap(({ slot, player, isCaught }) => {
+    return [...this.others].flatMap(([id, { slot, player, isCrouched, isCaught }]) => {
       const pose = isCaught ? null : player.poseAt(now);
-      return pose ? [{ slot, pose }] : [];
+      const isHolding = this.items.some((item) => item.heldBy === id);
+      return pose ? [{ slot, pose, isCrouched, isHolding }] : [];
+    });
+  }
+
+  /** Where everything you can throw is, in the same order as THROWABLES. */
+  seeItems(): (ItemPlace | null)[] {
+    const now = nowInSeconds();
+    return this.items.map(({ heldBy, loose }) => {
+      if (heldBy === this.room.sessionId) return { in: 'your hand' };
+      const holder = this.others.get(heldBy);
+      if (holder) return { in: 'their hand', slot: holder.slot };
+      const at = loose?.poseAt(now);
+      return at ? { in: 'the house', at } : null;
     });
   }
 
@@ -126,15 +177,29 @@ export class Connection {
       }
       let other = this.others.get(id);
       if (!other) {
-        other = { slot: player.slot, player: new OtherPlayer(), isCaught: false };
+        other = { slot: player.slot, player: new OtherPlayer(), isCrouched: false, isCaught: false };
         this.others.set(id, other);
       }
       other.player.update(player, now);
+      other.isCrouched = player.isCrouched;
       other.isCaught = player.isCaught;
     });
+    state.items.forEach((item, i) => this.receiveItem(item, i, now));
     this.monster.update(state.monster, now);
     this.monsterMood = state.monster.mood as Mood;
     for (const id of this.others.keys()) if (!state.players.has(id)) this.others.delete(id);
+  }
+
+  private receiveItem({ x, y, z, heldBy }: Readonly<Vec3> & { readonly heldBy: string }, index: number, now: number): void {
+    const item = (this.items[index] ??= { heldBy, loose: null });
+    item.heldBy = heldBy;
+    if (heldBy !== '') {
+      item.loose = null;
+      return;
+    }
+    // When it's let go it starts from the hand, instead of gliding from where it was picked up.
+    item.loose ??= new OtherPlayer();
+    item.loose.update({ x, y, z, yaw: 0 }, now);
   }
 }
 

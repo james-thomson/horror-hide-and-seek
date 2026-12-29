@@ -7,7 +7,7 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode';
 import type { Scene } from '@babylonjs/core/scene';
 import { PLAYER_HEIGHT, PLAYER_RADIUS } from '../../shared/movement';
 import type { Pose } from '../otherPlayer';
-import { skylightAround } from './bakedLight';
+import { skylightAround } from '../../shared/light';
 import { LIGHT_COUNT } from './materials';
 
 export type Colour = readonly [number, number, number];
@@ -34,6 +34,8 @@ export function place(mesh: Mesh, x: number, y: number, z: number): Mesh {
 /** Something on two legs that walks about the house, lit by whichever room it's in. */
 export abstract class Walker {
   protected readonly root: TransformNode;
+  /** How tall it is now, for working out its light. */
+  protected height = PLAYER_HEIGHT;
   private readonly material: StandardMaterial;
   private stride = 0;
   private swing = 0;
@@ -86,7 +88,7 @@ export abstract class Walker {
       this.sinceLight = 0;
       this.lightWanted = skylightAround({
         x0: pose.x - PLAYER_RADIUS, x1: pose.x + PLAYER_RADIUS,
-        y0: pose.y + 0.4, y1: pose.y + PLAYER_HEIGHT,
+        y0: pose.y + 0.4, y1: pose.y + this.height,
         z0: pose.z - PLAYER_RADIUS, z1: pose.z + PLAYER_RADIUS,
       });
     }

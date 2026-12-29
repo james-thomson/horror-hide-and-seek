@@ -2,7 +2,7 @@ import type { Box } from './geometry';
 
 /*
  * The house as plain data. No 3D code in here: the phone draws from it, and the
- * server will use the same data for the monster's pathfinding and eyesight.
+ * server uses the same data for the monster's pathfinding and eyesight.
  *
  * Units are metres. x runs left to right, z runs front to back (the front door
  * is at z = 0) and y is up.
@@ -199,10 +199,27 @@ export const UPPER_SLABS: readonly Box[] = [
 
 const ROOF: Box = { ...HOUSE, y0: STOREY_HEIGHT + CEILING_HEIGHT, y1: 2 * STOREY_HEIGHT };
 
+const GROUND: Box = { ...HOUSE, y0: -0.1, y1: 0 };
+
+const STAIR_TREADS: readonly Box[] = Array.from({ length: STAIRS.steps }, (_, i) => {
+  const depth = (STAIRS.z1 - STAIRS.z0) / STAIRS.steps;
+  const top = ((i + 1) / STAIRS.steps) * STOREY_HEIGHT;
+  return {
+    x0: STAIRS.x0, x1: STAIRS.x1, y0: top - 0.1, y1: top,
+    z0: STAIRS.z0 + i * depth, z1: STAIRS.z0 + (i + 1) * depth,
+  };
+});
+
+/** Everything you can stand on. */
+export const FLOORS: readonly Box[] = [GROUND, ...UPPER_SLABS, ...STAIR_TREADS];
+
 /** Structure you can't walk through. */
 export const STRUCTURE_BLOCKERS: readonly Box[] =
   [...WALL_BOXES, ...GLASS, STAIR_PANEL, CUPBOARD_BACK, ...LANDING_RAILS];
 
-/** Structure that light (and later, the monster's eyes) can't pass through. */
+/** Structure that light (and the monster's eyes) can't pass through. */
 export const STRUCTURE_OCCLUDERS: readonly Box[] =
   [...WALL_BOXES, STAIR_PANEL, CUPBOARD_BACK, ...UPPER_SLABS, ROOF];
+
+/** Everything a thrown object can bounce off, apart from the furniture. */
+export const STRUCTURE_SOLIDS: readonly Box[] = [...FLOORS, ...STRUCTURE_BLOCKERS, ROOF];

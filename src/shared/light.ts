@@ -1,9 +1,14 @@
-import { FURNITURE_BLOCKERS } from '../../shared/furniture';
-import { segmentHitsBox, type Box, type Vec3 } from '../../shared/geometry';
-import { floorY, STRUCTURE_OCCLUDERS, WALLS } from '../../shared/house';
+import { FURNITURE_BLOCKERS } from './furniture';
+import { clamp, segmentHitsBox, type Box, type Vec3 } from './geometry';
+import { floorY, HOUSE, STRUCTURE_OCCLUDERS, WALLS } from './house';
+import { eyeHeight, PLAYER_RADIUS } from './movement';
 
 /*
- * Soft light from the night sky, worked out once while the game loads.
+ * How dark each part of the house is. The phone draws with this and the monster
+ * sees by it, so a corner that looks dark really does hide you.
+ *
+ * Most of it is soft light from the night sky, worked out once for the house
+ * while the game loads.
  *
  * For each point on a surface we ask "how much window can you see from here?".
  * That gives rooms a gentle glow near the windows, real darkness in the corners
@@ -99,4 +104,38 @@ export function skylightAround(box: Box): number {
     { x: centre.x + n.x * half.x, y: centre.y + n.y * half.y, z: centre.z + n.z * half.z }, n));
   const average = values.reduce((a, b) => a + b, 0) / values.length;
   return (average + Math.max(...values)) / 2;
+}
+
+/** Which way moonlight travels. The moon hangs over the front-left of the house, so it shines into those rooms only. */
+export const MOON_DIRECTION: Readonly<Vec3> = { x: 0.482, y: -0.556, z: 0.667 };
+const OUT_OF_THE_HOUSE = HOUSE.x1 + HOUSE.z1;
+
+function isMoonlit(point: Vec3): boolean {
+  const towardsMoon = {
+    x: point.x - MOON_DIRECTION.x * OUT_OF_THE_HOUSE,
+    y: point.y - MOON_DIRECTION.y * OUT_OF_THE_HOUSE,
+    z: point.z - MOON_DIRECTION.z * OUT_OF_THE_HOUSE,
+  };
+  return !OCCLUDERS.some((box) => segmentHitsBox(point, towardsMoon, box));
+}
+
+/** Skylight at which someone is hidden, and at which they're in plain sight. */
+const DARK = 0.3;
+const LIT = 0.6;
+
+/** Someone in the house: where their feet are, and whether they're keeping low. */
+export interface Body extends Readonly<Vec3> {
+  readonly isCrouched: boolean;
+}
+
+/** How well lit somebody is, from 0 (hidden by the dark) to 1 (in plain sight). */
+export function exposure({ x, y, z, isCrouched }: Body): number {
+  const eyes = eyeHeight(isCrouched);
+  if ([0.5, 0.95].some((part) => isMoonlit({ x, y: y + eyes * part, z }))) return 1;
+  const light = skylightAround({
+    x0: x - PLAYER_RADIUS, x1: x + PLAYER_RADIUS,
+    y0: y + 0.2, y1: y + eyes + 0.1,
+    z0: z - PLAYER_RADIUS, z1: z + PLAYER_RADIUS,
+  });
+  return clamp((light - DARK) / (LIT - DARK), 0, 1);
 }

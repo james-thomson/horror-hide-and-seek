@@ -20,7 +20,7 @@ const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
 const mixAngle = (a: number, b: number, t: number): number =>
   a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
 
-/** Turns 30 updates a second, arriving unevenly over Wi-Fi, into smooth movement. The monster's too. */
+/** Turns 30 updates a second, arriving unevenly over Wi-Fi, into smooth movement. The monster's and thrown things' too. */
 export class OtherPlayer {
   private sightings: Sighting[] = [];
 

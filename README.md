@@ -2,7 +2,7 @@
 
 A first-person horror hide and seek for 1–4 players on a home network. The full plan is in [docs/brief.md](docs/brief.md).
 
-**So far: step 3.** Up to four of you are in one dark, two-storey house, and so is the monster. Crouching, throwing, sound and jump scares are still to come.
+**So far: step 4.** Up to four of you are in one dark, two-storey house, and so is the monster. You can crouch, hide in the dark and throw things. Sound, the torch and jump scares are still to come.
 
 ## Play it
 
@@ -18,7 +18,9 @@ It prints a **Network** address such as `http://192.168.1.20:5173/`. Open that i
 The monster wakes upstairs about 12 seconds after a round starts. It wanders from room to room, looking and listening:
 
 - **Hearing:** running carries across the house, walking about as far as the next room, and creeping hardly at all. It comes to where it thinks the noise was, then searches.
-- **Sight:** it sees what's in front of it, but not through walls or tall furniture. A sprint is only just faster than it is, so get out of sight and then go quiet.
+- **Sight:** it sees what's in front of it, but not through walls or furniture. Crouch behind a sofa, a bed or a counter and it has to come round to find you. A sprint is only just faster than it is, so get out of sight and then go quiet.
+- **Darkness:** in the dark it can only see you from about 2 metres, or 4.5 once it's chasing you. The eye at the bottom of the screen closes when the dark hides you.
+- **Throwing:** there are cups, tins, blocks and balls around the house. The monster goes to see what made the crash, unless it can already see someone. The harder it lands, the further it carries.
 
 If it catches you, you're a ghost: you can still walk around, but nobody sees or hears you. Once everyone is caught, a new round starts. There's no way to win yet.
 
@@ -26,11 +28,13 @@ If a phone drops off the Wi-Fi, its player stands still and keeps their place fo
 
 | | Phone | Laptop |
 | --- | --- | --- |
-| Walk | Left thumb. Push further to go faster | WASD (Shift runs, C creeps) |
+| Walk | Left thumb. Push further to go faster | WASD (Shift runs, X creeps) |
 | Look | Right thumb | Mouse |
+| Crouch | Crouch button, on and off | C, on and off |
+| Grab, throw | The button that appears when something's in reach | E or click |
 | Leave | "Get me out" | Esc, then "Get me out" |
 
-Add `?stats` to the address to see the frame rate, which room you're in, and where the monster is and what it's doing.
+Add `?stats` to the address to see the frame rate, which room you're in, how well lit you are, and where the monster is and what it's doing.
 
 ## If the phone can't connect (WSL2)
 
@@ -61,15 +65,15 @@ Or run `npm run play` in Windows itself and say yes when the firewall asks.
 
 ```sh
 npm run dev    # reloads as you edit
-npm test       # checks the house, the movement rules, the monster and the multiplayer
+npm test       # checks the house, the movement rules, throwing, the monster and the multiplayer
 ```
 
-- `src/shared` is the house plan, the furniture and how players move. It has no 3D code, because the phones and the server both use it.
-- `src/server` runs the shared house. Phones send how they pushed, and the server decides where that takes them. It runs the monster too: `senses.ts` is what it can see and hear, `monster.ts` is how it behaves, and `paths.ts` finds its way round. The numbers to tweak are at the top of the first two.
+- `src/shared` is the house plan, the furniture, how dark each spot is, what you can throw and how players move. It has no 3D code, because the phones and the server both use it.
+- `src/server` runs the shared house. Phones send how they pushed, and the server decides where that takes them. It runs the monster too: `senses.ts` is what it can see and hear, `monster.ts` is how it behaves, and `paths.ts` finds its way round. `items.ts` and `flight.ts` look after thrown things. The numbers to tweak are at the top of the first two.
 - `src/client` is everything on the phone: drawing, controls, the start screen and the connection. It moves you straight away, then checks with the server.
 
 `npm run dev` starts two things: the page on port 5173 and the multiplayer server on 2567. Phones only need 5173, because the page passes multiplayer traffic along.
 
-To change the house, edit `src/shared/house.ts` and `src/shared/furniture.ts`. The tests tell you if a sofa blocks a doorway or a room can't be reached.
+To change the house, edit `src/shared/house.ts` and `src/shared/furniture.ts`. Things to throw are in `src/shared/throwables.ts`. The tests tell you if a sofa blocks a doorway or a room can't be reached.
 
 Models and textures are credited in [public/CREDITS.md](public/CREDITS.md).
