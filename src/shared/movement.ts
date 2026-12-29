@@ -3,8 +3,9 @@ import { FURNITURE_BLOCKERS } from './furniture';
 import { STAIRS, STOREY_HEIGHT, STRUCTURE_BLOCKERS, stairHeight } from './house';
 
 /*
- * How a player moves. This is a plain function of (position, input, time) so the
- * server can run exactly the same rules once other players join.
+ * How a player moves. This is a plain function of (position, input, time), and
+ * the server and the phones both run it, so they agree on where everyone is.
+ * Players walk through each other, so nobody can be trapped in a corner.
  */
 
 export const PLAYER_RADIUS = 0.27;
@@ -27,7 +28,14 @@ export interface MoveInput {
 
 const BLOCKERS: readonly Box[] = [...STRUCTURE_BLOCKERS, ...FURNITURE_BLOCKERS];
 
-export const SPAWN: Readonly<Vec3> = { x: 6.2, y: 0, z: 0.75 };
+/** Where the four players start: together in the hall, by the front door. */
+export const SPAWNS: readonly Readonly<Vec3>[] = [
+  { x: 6.2, y: 0, z: 0.75 },
+  { x: 7.1, y: 0, z: 0.75 },
+  { x: 6.3, y: 0, z: 1.7 },
+  { x: 6.1, y: 0, z: 2.6 },
+];
+export const SPAWN: Readonly<Vec3> = SPAWNS[0]!;
 
 /** The gentle start to the curve makes creeping easy to hold with a thumb. */
 export function speedForPush(push: number): number {

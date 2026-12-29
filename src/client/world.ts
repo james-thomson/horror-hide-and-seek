@@ -6,7 +6,10 @@ import { Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Scene } from '@babylonjs/core/scene';
 import type { Vec3 } from '../shared/geometry';
 import { EYE_HEIGHT } from '../shared/movement';
+import { MAX_PLAYERS } from '../shared/protocol';
+import type { OtherView } from './connection';
 import { buildFurniture } from './scene/builtFurniture';
+import { Figure } from './scene/figure';
 import { buildHouse } from './scene/houseMesh';
 import { placeModels } from './scene/models';
 import { createNight, hangWindows, type Night } from './scene/night';
@@ -21,6 +24,7 @@ export class World {
   private readonly scene: Scene;
   private readonly camera: FreeCamera;
   private readonly night: Night;
+  private figures: readonly Figure[] = [];
   private headY = EYE_HEIGHT;
   private stride = 0;
 
@@ -62,6 +66,9 @@ export class World {
     const ticker = setInterval(() => this.scene.render(), 30);
     try {
       await shadows;
+      // After the shadows, because they change how everything is drawn.
+      this.figures = Array.from({ length: MAX_PLAYERS }, (_, slot) => new Figure(this.scene, slot));
+      await Promise.all(this.figures.map((figure) => figure.prepare()));
       await this.scene.whenReadyAsync();
     } finally {
       clearInterval(ticker);
@@ -76,6 +83,14 @@ export class World {
 
   placeHead(feet: Readonly<Vec3>): void {
     this.headY = feet.y + EYE_HEIGHT;
+  }
+
+  showOthers(others: readonly OtherView[], seconds: number): void {
+    this.figures.forEach((figure, slot) => {
+      const other = others.find((o) => o.slot === slot);
+      if (other) figure.show(other.pose, seconds);
+      else figure.hide();
+    });
   }
 
   render(feet: Readonly<Vec3>, yaw: number, pitch: number, distanceMoved: number, seconds: number): void {
