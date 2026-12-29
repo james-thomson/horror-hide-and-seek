@@ -119,11 +119,12 @@ async function run(): Promise<void> {
       world.render(SPAWN, Math.sin(idle * 0.12) * 0.35, 0, 0, seconds);
       return;
     }
+    // Before drawing, because changing the sharpness wipes the screen.
+    smoothness.frame(world.engine.getDeltaTime() / 1000);
     const before = player;
     player = movePlayer(player, controls.read(), seconds);
     const moved = Math.hypot(player.x - before.x, player.z - before.z);
     world.render(player, controls.yaw, controls.pitch, moved, seconds);
-    smoothness.frame(world.engine.getDeltaTime() / 1000);
     if (showStats) {
       const room = roomAt(floorAt(player.y), player.x, player.z)?.name ?? '-';
       stats.textContent = [
