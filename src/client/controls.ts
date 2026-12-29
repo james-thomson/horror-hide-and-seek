@@ -1,0 +1,156 @@
+import { clamp } from '../shared/geometry';
+import type { MoveInput } from '../shared/movement';
+
+/** How far a thumb travels from first touch to a full sprint, in CSS pixels. */
+const STICK_REACH = 62;
+/** Ignore tiny wobbles, so a resting thumb keeps you still (and silent). */
+const DEAD_ZONE = 0.12;
+const TOUCH_LOOK = 0.0062;
+const MOUSE_LOOK = 0.0023;
+const MAX_PITCH = 1.35;
+
+/** How hard the keyboard "pushes": creeping, walking and running. */
+const KEY_PUSH = { creep: 0.4, walk: 0.68, run: 1 };
+
+interface Stick {
+  readonly pointer: number;
+  /** Where the thumb first landed. */
+  readonly x: number;
+  readonly y: number;
+}
+
+/**
+ * Turns thumbs, or mouse and keyboard, into a direction to walk and look.
+ * Left half of the screen: a stick appears wherever your thumb lands.
+ * Right half: drag to look around.
+ */
+export class Controls {
+  yaw = 0;
+  pitch = 0;
+
+  private stick: Stick | null = null;
+  private looking: { pointer: number; x: number; y: number } | null = null;
+  private push = { right: 0, forward: 0 };
+  private readonly keys = new Set<string>();
+  private readonly base: HTMLElement;
+  private readonly knob: HTMLElement;
+  private enabled = false;
+
+  constructor(private readonly surface: HTMLElement, stickElement: HTMLElement) {
+    this.base = stickElement;
+    this.knob = stickElement.firstElementChild as HTMLElement;
+    surface.addEventListener('pointerdown', this.onDown);
+    surface.addEventListener('pointermove', this.onMove);
+    surface.addEventListener('pointerup', this.onUp);
+    surface.addEventListener('pointercancel', this.onUp);
+    surface.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener('keydown', (e) => { if (this.enabled) this.keys.add(e.code); });
+    window.addEventListener('keyup', (e) => this.keys.delete(e.code));
+    window.addEventListener('blur', () => this.release());
+    document.addEventListener('visibilitychange', () => this.release());
+  }
+
+  start(yaw: number): void {
+    this.enabled = true;
+    this.yaw = yaw;
+    this.pitch = 0;
+  }
+
+  stop(): void {
+    this.enabled = false;
+    this.release();
+  }
+
+  read(): MoveInput {
+    const keys = this.readKeys();
+    return {
+      right: keys.right || this.push.right,
+      forward: keys.forward || this.push.forward,
+      yaw: this.yaw,
+    };
+  }
+
+  private readKeys(): { right: number; forward: number } {
+    const held = (...codes: string[]): number => (codes.some((c) => this.keys.has(c)) ? 1 : 0);
+    const right = held('KeyD', 'ArrowRight') - held('KeyA', 'ArrowLeft');
+    const forward = held('KeyW', 'ArrowUp') - held('KeyS', 'ArrowDown');
+    if (right === 0 && forward === 0) return { right: 0, forward: 0 };
+    const push = held('ShiftLeft', 'ShiftRight') ? KEY_PUSH.run
+      : held('KeyC', 'AltLeft') ? KEY_PUSH.creep
+      : KEY_PUSH.walk;
+    const scale = push / Math.hypot(right, forward);
+    return { right: right * scale, forward: forward * scale };
+  }
+
+  private readonly onDown = (e: PointerEvent): void => {
+    if (!this.enabled) return;
+    if (e.pointerType === 'mouse') {
+      if (document.pointerLockElement !== this.surface) lockMouse(this.surface);
+      return;
+    }
+    e.preventDefault();
+    this.surface.setPointerCapture(e.pointerId);
+    if (e.clientX < window.innerWidth / 2) {
+      if (this.stick) return;
+      this.stick = { pointer: e.pointerId, x: e.clientX, y: e.clientY };
+      this.base.style.translate = `${e.clientX}px ${e.clientY}px`;
+      this.base.hidden = false;
+      this.moveStick(e);
+    } else if (!this.looking) {
+      this.looking = { pointer: e.pointerId, x: e.clientX, y: e.clientY };
+    }
+  };
+
+  private readonly onMove = (e: PointerEvent): void => {
+    if (!this.enabled) return;
+    if (e.pointerType === 'mouse') {
+      if (document.pointerLockElement === this.surface) this.look(e.movementX, e.movementY, MOUSE_LOOK);
+      return;
+    }
+    if (e.pointerId === this.stick?.pointer) this.moveStick(e);
+    if (e.pointerId === this.looking?.pointer) {
+      this.look(e.clientX - this.looking.x, e.clientY - this.looking.y, TOUCH_LOOK);
+      this.looking = { pointer: e.pointerId, x: e.clientX, y: e.clientY };
+    }
+  };
+
+  private readonly onUp = (e: PointerEvent): void => {
+    if (e.pointerId === this.stick?.pointer) this.releaseStick();
+    if (e.pointerId === this.looking?.pointer) this.looking = null;
+  };
+
+  private look(dx: number, dy: number, sensitivity: number): void {
+    this.yaw += dx * sensitivity;
+    this.pitch = clamp(this.pitch + dy * sensitivity, -MAX_PITCH, MAX_PITCH);
+  }
+
+  private moveStick(e: PointerEvent): void {
+    if (!this.stick) return;
+    const dx = (e.clientX - this.stick.x) / STICK_REACH;
+    const dy = (e.clientY - this.stick.y) / STICK_REACH;
+    const length = Math.hypot(dx, dy);
+    const capped = Math.min(1, length);
+    const push = Math.max(0, (capped - DEAD_ZONE) / (1 - DEAD_ZONE));
+    const unit = length > 0 ? 1 / length : 0;
+    this.push = { right: dx * unit * push, forward: -dy * unit * push };
+    this.knob.style.translate = `${dx * unit * capped * STICK_REACH}px ${dy * unit * capped * STICK_REACH}px`;
+    this.base.style.setProperty('--push', push.toFixed(2));
+  }
+
+  private releaseStick(): void {
+    this.stick = null;
+    this.push = { right: 0, forward: 0 };
+    this.base.hidden = true;
+  }
+
+  private release(): void {
+    this.releaseStick();
+    this.looking = null;
+    this.keys.clear();
+  }
+}
+
+export function lockMouse(surface: HTMLElement): void {
+  // Browsers refuse a new lock for a second or so after Escape. The next click works.
+  Promise.resolve(surface.requestPointerLock()).catch(() => undefined);
+}

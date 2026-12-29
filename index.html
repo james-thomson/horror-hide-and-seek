@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#05070c" />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%2305070c'/><path d='M5 3h6v11H5z' fill='%237d1a1c'/></svg>" />
+    <title>Horror hide and seek</title>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="vignette"></div>
+    <div id="stick" hidden><span></span></div>
+    <pre id="stats" hidden></pre>
+    <button id="leave" type="button" hidden>Get me out</button>
+
+    <main id="cover">
+      <h1>Horror hide and seek</h1>
+      <p class="for-touch">Left thumb walks. Push further to go faster. Right thumb looks around.</p>
+      <p class="for-mouse">WASD walks, the mouse looks. Hold Shift to run or C to creep. Esc frees the mouse.</p>
+      <label>Brightness <input id="brightness" type="range" min="0.6" max="3" step="0.1" value="1" /></label>
+      <button id="start" type="button" disabled>Loading</button>
+    </main>
+
+    <div id="turn">Turn your phone sideways to play.</div>
+    <script type="module" src="/src/client/main.ts"></script>
+  </body>
+</html>

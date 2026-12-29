@@ -1,0 +1,145 @@
+:root {
+  color-scheme: dark;
+  --ink: #d9dde6;
+  --quiet: #98a0b0;
+  --night: #05070c;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html, body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--night);
+  color: var(--ink);
+  font: 16px/1.45 Georgia, 'Noto Serif', serif;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#view {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  outline: none;
+  touch-action: none;
+}
+
+/* The edges of your vision. Cheaper than doing it in 3D. */
+#vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 45%, rgb(0 0 0 / 0.62) 100%);
+}
+
+#cover {
+  position: fixed;
+  inset: 0;
+  overflow: auto;
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: 1.1rem;
+  padding: max(1.25rem, env(safe-area-inset-top)) max(8vw, env(safe-area-inset-left));
+  background: linear-gradient(90deg, rgb(3 4 8 / 0.92) 25%, rgb(3 4 8 / 0.25));
+}
+
+h1 {
+  margin: 0;
+  max-width: 11ch;
+  font-size: clamp(2.2rem, 11vmin, 4.6rem);
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+
+#cover p { margin: 0; max-width: 36ch; color: var(--quiet); }
+.for-touch { display: none; }
+.touch .for-touch { display: block; }
+.touch .for-mouse { display: none; }
+
+button {
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+#start {
+  min-width: 11rem;
+  padding: 0.8rem 1.6rem;
+  border: 0;
+  border-radius: 3px;
+  background: #7d1a1c;
+  font-size: 1.15rem;
+}
+#start:disabled { background: #22262f; color: var(--quiet); cursor: progress; }
+#start:not(:disabled):hover { background: #962225; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+label { display: flex; align-items: center; gap: 0.8rem; color: var(--quiet); }
+input[type='range'] { width: 11rem; height: 2rem; accent-color: #b9c2d6; }
+
+#leave {
+  position: fixed;
+  top: max(0.7rem, env(safe-area-inset-top));
+  right: max(0.7rem, env(safe-area-inset-right));
+  min-height: 48px;
+  padding: 0 1.1rem;
+  border: 1px solid rgb(217 221 230 / 0.35);
+  border-radius: 3px;
+  background: rgb(5 7 12 / 0.6);
+}
+
+#stick {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+#stick::before, #stick span {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+}
+#stick::before {
+  inset: -62px;
+  border: 1.5px solid rgb(217 221 230 / 0.22);
+}
+/* The knob brightens the faster (and so the louder) you go. */
+#stick span {
+  inset: -25px;
+  background: rgb(217 221 230 / calc(0.16 + 0.4 * var(--push, 0)));
+}
+
+#stats {
+  position: fixed;
+  top: 0.6rem;
+  left: max(0.7rem, env(safe-area-inset-left));
+  margin: 0;
+  font: 12px/1.4 ui-monospace, monospace;
+  white-space: pre;
+  pointer-events: none;
+}
+
+#turn { display: none; }
+@media (orientation: portrait) {
+  .touch #turn {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    padding: 2rem;
+    background: var(--night);
+    font-size: 1.4rem;
+    text-align: center;
+  }
+}
