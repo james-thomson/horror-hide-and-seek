@@ -3,15 +3,15 @@ import { floorY } from '../shared/house';
 import { movePlayer, SPAWNS } from '../shared/movement';
 import { isGrab, isMoveBatch, isThrow, isTorchSwitch, MAX_PLAYERS, RECONNECT_SECONDS, UPDATES_PER_SECOND, type CrashNoise } from '../shared/protocol';
 import { HouseState, isShining, PlayerState } from '../shared/state';
+import { HidingSpots } from './hidingSpots';
 import { Items } from './items';
 import { Monster } from './monster';
 import { Paths } from './paths';
+import { Round } from './round';
 import { CRASH_LASTS, crashReach, noiseReach } from './senses';
 import { TimeAllowance } from './timeAllowance';
 import { Torch } from './torch';
 
-/** How long everyone sees that they've all been caught before the next round. */
-export const BETWEEN_ROUNDS = 6;
 /** The monster can't touch you while you're still coming through the door. */
 const ARRIVING = 5;
 /** If the laptop stalls, the monster doesn't leap ahead. */
@@ -37,7 +37,9 @@ export class HouseRoom extends Room<{ state: HouseState }> {
   private readonly items = new Items(this.state.items);
   private paths!: Paths;
   private monster!: Monster;
-  private untilNextRound = BETWEEN_ROUNDS;
+  private round = new Round();
+  /** Outlives each monster, so nowhere stays safe. */
+  private readonly hidingSpots = new HidingSpots();
 
   override async onCreate(): Promise<void> {
     this.paths = await Paths.load();
@@ -69,7 +71,7 @@ export class HouseRoom extends Room<{ state: HouseState }> {
     const slot = SPAWNS.findIndex((_, i) => !taken.has(i));
     const spawn = SPAWNS[slot];
     if (!spawn) throw new Error('The house is full');
-    this.state.players.set(client.sessionId, new PlayerState().assign({ slot, ...spawn, yaw: 0, isCrouched: false, lastBatch: 0, isCaught: false, torch: 'off' }));
+    this.state.players.set(client.sessionId, new PlayerState().assign({ slot, ...spawn, yaw: 0, isCrouched: false, lastBatch: 0, isCaught: !this.round.isOpen, torch: 'off' }));
     this.torches.set(client.sessionId, new Torch());
     this.allowances.set(client.sessionId, new TimeAllowance(nowInSeconds()));
     this.arriving.set(client.sessionId, ARRIVING);
@@ -115,26 +117,30 @@ export class HouseRoom extends Room<{ state: HouseState }> {
     const prey = players
       .filter(([id]) => this.canBeNoticed(id))
       .map(([id, { x, y, z, isCrouched }]) => ({ id, x, y, z, isCrouched, isTorchOn: isShining(this.torches.get(id)!.mode) }));
+    this.monster.fury = this.round.fury;
     for (const id of this.monster.update(seconds, prey)) {
       const player = this.state.players.get(id)!;
       player.isCaught = true;
       this.items.drop(id, player);
       this.replaceTorch(id, player);
     }
-    this.showMonster();
 
-    if (!players.every(([, player]) => player.isCaught)) {
-      this.untilNextRound = BETWEEN_ROUNDS;
-      return;
-    }
-    this.untilNextRound -= seconds;
-    if (this.untilNextRound <= 0) this.startRound();
+    const wasPlaying = this.round.outcome === 'playing';
+    this.round.update(seconds, players.map(([, player]) => player));
+    // Somebody made it, so it slinks back to its lair.
+    if (wasPlaying && this.round.outcome === 'survived') this.monster = new Monster(this.paths, this.hidingSpots);
+    this.showMonster();
+    this.showRound();
+    if (this.round.isFinished) this.startRound();
   }
 
   /** Everyone back to the front door, the monster back to its lair, and everything back in its place. */
   private startRound(): void {
-    this.untilNextRound = BETWEEN_ROUNDS;
-    this.monster = new Monster(this.paths);
+    this.hidingSpots.endRound();
+    this.round = new Round();
+    this.state.round++;
+    this.showRound();
+    this.monster = new Monster(this.paths, this.hidingSpots);
     this.showMonster();
     this.items.tidy();
     for (const [id, player] of this.state.players.entries()) {
@@ -153,8 +159,12 @@ export class HouseRoom extends Room<{ state: HouseState }> {
     this.state.monster.assign({ ...this.monster.position, yaw: this.monster.yaw, mood: this.monster.mood });
   }
 
+  private showRound(): void {
+    this.state.assign({ outcome: this.round.outcome, secondsLeft: this.round.secondsLeft });
+  }
+
   private canBeNoticed(id: string): boolean {
-    return !this.arriving.has(id) && this.state.players.get(id)?.isCaught === false;
+    return this.round.outcome === 'playing' && !this.arriving.has(id) && this.state.players.get(id)?.isCaught === false;
   }
 
   private move(client: Client, message: unknown): void {

@@ -3,7 +3,7 @@ import type { Vec3 } from '../shared/geometry';
 import { floorAt, roomAt } from '../shared/house';
 import { exposure, type Body } from '../shared/light';
 import { SPAWN } from '../shared/movement';
-import { MAX_PLAYERS } from '../shared/protocol';
+import { LAST_MINUTE, MAX_PLAYERS } from '../shared/protocol';
 import { isShining } from '../shared/state';
 import { THROWABLES } from '../shared/throwables';
 import { Connection, explainFailure } from './connection';
@@ -39,6 +39,7 @@ const brightness = find<HTMLInputElement>('brightness');
 const stats = find('stats');
 const company = find('company');
 const fate = find('fate');
+const countdown = find('countdown');
 const crouchButton = find<HTMLButtonElement>('crouch');
 const handButton = find<HTMLButtonElement>('hand');
 const handWords = find('hand-words');
@@ -59,11 +60,22 @@ function describeCompany({ playerCount, caughtCount }: Connection): string {
   return `${playerCount} of ${MAX_PLAYERS} in the house${caught}`;
 }
 
-function describeFate({ isCaught, playerCount, caughtCount }: Connection): string {
-  if (!isCaught) return '';
-  if (playerCount === 1) return 'It found you. Starting again soon.';
-  if (caughtCount === playerCount) return 'It found all of you. Starting again soon.';
-  return 'It found you. You\'re a ghost until everyone is caught.';
+function describeFate({ isCaught, isWaiting, outcome, playerCount }: Connection): string {
+  if (outcome === 'survived') {
+    return isCaught ? 'One of you survived. Starting again soon.' : 'You survived. It will remember where you hid.';
+  }
+  if (outcome === 'caught') {
+    return playerCount === 1 ? 'It found you. Starting again soon.' : 'It found all of you. Starting again soon.';
+  }
+  if (isWaiting) return 'They\'ve already started. You\'re a ghost until the next round.';
+  return isCaught ? 'It found you. You\'re a ghost until the round ends.' : '';
+}
+
+/** How long until somebody wins. */
+function describeCountdown({ isCaught, playerCount, secondsLeft }: Connection): string {
+  if (secondsLeft === 0) return '';
+  const who = isCaught ? 'One of you is left' : playerCount === 1 ? 'Survive' : 'You\'re the last one. Survive';
+  return `${who} ${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`;
 }
 
 /** An eye that opens as you step into the light, and closes when the dark hides you. */
@@ -185,6 +197,7 @@ async function run(): Promise<void> {
     world.showItems([], null, 0);
     document.body.classList.remove('ghost');
     fate.textContent = '';
+    countdown.textContent = '';
     problem.textContent = message;
     problem.hidden = message === '';
     startButton.disabled = false;
@@ -263,11 +276,13 @@ async function run(): Promise<void> {
     torchButton.hidden = isCaught;
     torchButton.setAttribute('aria-pressed', String(isShining(torch)));
     say(fate, stunned ? '' : describeFate(connection));
+    say(countdown, describeCountdown(connection));
+    countdown.classList.toggle('last-minute', connection.secondsLeft <= LAST_MINUTE);
     world.showScare(isFaceShowing(sinceCaught, soundscape.level) ? sinceCaught : null);
     blackout.style.opacity = blackness(sinceCaught, soundscape.level).toFixed(2);
     world.render(player, controls.yaw, controls.pitch, moved, seconds, torch);
     speaker.listenFrom(world.head, controls.yaw);
-    soundscape.update({ you: player, yaw: controls.yaw, torch, isCaught, monster, others }, seconds);
+    soundscape.update({ you: player, yaw: controls.yaw, torch, isCaught, isLastMinute: connection.secondsLeft > 0 && connection.secondsLeft <= LAST_MINUTE, monster, others }, seconds);
     say(company, connection.isDropped
       ? 'Lost the connection. Trying to get back in'
       : describeCompany(connection));

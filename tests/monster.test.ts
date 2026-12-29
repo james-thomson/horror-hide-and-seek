@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { HidingSpots } from '../src/server/hidingSpots';
 import { HEAD_START, LAIR, Monster, type Prey } from '../src/server/monster';
 import { Paths } from '../src/server/paths';
 import { canCatch, canSee, chanceOfHearing, CRASH_LASTS, crashReach, noiseReach, secondsToNotice } from '../src/server/senses';
@@ -20,8 +21,8 @@ function seeded(seed: number): () => number {
   };
 }
 
-function awake(at: Vec3, yaw = 0, seed = 1): Monster {
-  const monster = new Monster(paths, seeded(seed));
+function awake(at: Vec3, yaw = 0, seed = 1, spots = new HidingSpots()): Monster {
+  const monster = new Monster(paths, spots, seeded(seed));
   monster.update(HEAD_START, []);
   monster.position = { ...at };
   monster.yaw = yaw;
@@ -160,7 +161,7 @@ describe('distractions', () => {
 
 describe('the monster', () => {
   it('leaves you alone at first', () => {
-    const monster = new Monster(paths, seeded(1));
+    const monster = new Monster(paths, new HidingSpots(), seeded(1));
     live(monster, HEAD_START - 1, [{ id: 'a', ...LAIR, isCrouched: false }]);
     expect(monster.position).toEqual(LAIR);
   });
@@ -203,6 +204,32 @@ describe('the monster', () => {
     const moods = new Set<string>();
     live(monster, 40, [], () => moods.add(monster.mood));
     expect([...moods]).toEqual(['hunting', 'curious', 'wandering']);
+  });
+
+  it('gets faster and hears further as it gets angrier', () => {
+    const distanceIn = (fury: number): number => {
+      const monster = awake(LAIR);
+      monster.fury = fury;
+      let total = 0;
+      let last = monster.position;
+      live(monster, 60, [], () => {
+        total += Math.hypot(monster.position.x - last.x, monster.position.z - last.z);
+        last = monster.position;
+      });
+      return total;
+    };
+    expect(distanceIn(1)).toBeGreaterThan(distanceIn(0) * 1.8);
+
+    const study = { x: 12, y: 0, z: 5.5 };
+    const hall = { x: 6, y: 0, z: 2 };
+    const listening = (fury: number): Monster => {
+      const monster = awake(study);
+      monster.fury = fury;
+      for (let t = 0; t < 5; t += TICK) monster.hear(hall, 10, TICK);
+      return monster;
+    };
+    expect(listening(0).mood).toBe('wandering');
+    expect(listening(1).mood).toBe('curious');
   });
 
   it('can\'t grab you through a wall', () => {

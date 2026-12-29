@@ -2,7 +2,7 @@
 
 A first-person horror hide and seek for 1–4 players on a home network. The full plan is in [docs/brief.md](docs/brief.md).
 
-**So far: step 5.** Up to four of you are in one dark, two-storey house, and so is the monster. You can crouch, hide in the dark, throw things and use a torch. Wear headphones: you can hear where it is.
+**So far: every step in the brief, plus a way to win.** Up to four of you are in one dark, two-storey house, and so is the monster. You can crouch, hide in the dark, throw things and use a torch. Wear headphones: you can hear where it is.
 
 ## Play it
 
@@ -25,7 +25,11 @@ The monster wakes upstairs about 12 seconds after a round starts. It wanders fro
 - **Torch:** it lights up a narrow patch, but while it's on the monster can see you as if you stood in the light. It flickers, then dies for a few seconds, and you never know when. Short bursts make it last.
 - **Listening:** you can hear its breathing and footsteps, even through the ceiling, and your heart beats faster as it gets near. Your own footsteps are as loud to you as they are to it.
 
-If it catches you, you're a ghost: you can still walk around, but nobody sees or hears you. Once everyone is caught, a new round starts. There's no way to win yet.
+- **Memory:** it remembers where people hide from one round to the next, and looks in on its favourites. If it finds you in your spot, it knows that spot straight away. If it doesn't, it works out where you were once the round is over. The more a spot is used the more often it checks, and it slowly forgets places nobody goes. Restarting the game wipes its memory.
+
+**To win**, be the last one alive, then survive 60 more seconds. All that time the monster gets faster, hears further and wastes less time, until you can't outrun it. On your own, survive 3 minutes, and the last of them is just as bad.
+
+If it catches you, you're a ghost: you can still walk around, but nobody sees or hears you. A new round starts once somebody wins or everyone is caught. If you come in after someone's been caught, or during the last minute, you're a ghost until the next round.
 
 If a phone drops off the Wi-Fi, its player stands still and keeps their place for 15 seconds while it reconnects.
 
@@ -75,11 +79,11 @@ Or run `npm run play` in Windows itself and say yes when the firewall asks.
 
 ```sh
 npm run dev    # reloads as you edit
-npm test       # checks the house, the movement rules, throwing, the torch, the monster, the sounds and the multiplayer
+npm test       # checks the house, the movement rules, throwing, the torch, the monster, its memory, winning, the sounds and the multiplayer
 ```
 
 - `src/shared` is the house plan, the furniture, how dark each spot is, what you can throw and how players move. It has no 3D code, because the phones and the server both use it.
-- `src/server` runs the shared house. Phones send how they pushed, and the server decides where that takes them. It runs the monster too: `senses.ts` is what it can see and hear, `monster.ts` is how it behaves, and `paths.ts` finds its way round. `items.ts` and `flight.ts` look after thrown things, and `torch.ts` decides when torches die. The numbers to tweak are at the top of the first two.
+- `src/server` runs the shared house. Phones send how they pushed, and the server decides where that takes them. It runs the monster too: `senses.ts` is what it can see and hear, `monster.ts` is how it behaves, `hidingSpots.ts` is what it remembers, and `paths.ts` finds its way round. `round.ts` decides who wins. `items.ts` and `flight.ts` look after thrown things, and `torch.ts` decides when torches die. The numbers to tweak are at the top of the first two.
 - `src/client` is everything on the phone: drawing, controls, the start screen and the connection. It moves you straight away, then checks with the server. `sound/soundscape.ts` decides what you hear, and `scares.ts` holds the scare levels.
 
 `npm run dev` starts two things: the page on port 5173 and the multiplayer server on 2567. Phones only need 5173, because the page passes multiplayer traffic along.

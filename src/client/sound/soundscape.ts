@@ -69,6 +69,8 @@ export interface Moment {
   readonly yaw: number;
   readonly torch: TorchMode;
   readonly isCaught: boolean;
+  /** Only one of you is left, and the monster is getting worse. */
+  readonly isLastMinute: boolean;
   readonly monster: MonsterView | null;
   readonly others: readonly OtherView[];
 }
@@ -104,6 +106,7 @@ export class Soundscape {
   private readonly othersFeet = new Map<number, Feet>();
   private mood: Mood = 'wandering';
   private torch: TorchMode = 'off';
+  private isLastMinute = false;
   private untilBeat = 0;
   private untilCreak: number;
   private untilFalseAlarm: number;
@@ -124,6 +127,7 @@ export class Soundscape {
     this.othersFeet.clear();
     this.mood = 'wandering';
     this.torch = 'off';
+    this.isLastMinute = false;
     this.untilCreak = this.between(SCARES[this.level].creaks);
     this.untilFalseAlarm = this.between(FALSE_ALARMS);
   }
@@ -135,6 +139,8 @@ export class Soundscape {
     this.hearHeart(moment, seconds);
     this.hearHouse(moment, seconds);
     if (moment.torch !== this.torch) this.hearTorch(moment.torch);
+    if (moment.isLastMinute && !this.isLastMinute) this.speaker.play('sting-low', { volume: 0.5 * SCARES[this.level].loudness });
+    this.isLastMinute = moment.isLastMinute;
   }
 
   crash({ item, x, y, z, impact }: CrashNoise): void {
