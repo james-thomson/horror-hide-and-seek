@@ -35,8 +35,16 @@ Add `?stats` to the address to see the frame rate and which room you're in.
 2. Let the port through, in PowerShell as administrator:
 
    ```powershell
-   New-NetFirewallHyperVRule -Name HideAndSeek -DisplayName "Hide and seek" -Direction Inbound -VMCreatorId '{40E0AC32-46B5-438A-B0B2-2B479E8F2E90}' -Protocol TCP -LocalPorts 5173
+   New-NetFirewallHyperVRule -Name HideAndSeek -DisplayName "Hide and seek" -Direction Inbound -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol TCP -LocalPorts 5173
    ```
+
+3. Still stuck? Some PCs need the ordinary Windows firewall opened as well:
+
+   ```powershell
+   New-NetFirewallRule -DisplayName "Hide and seek" -Direction Inbound -Protocol TCP -LocalPort 5173 -Action Allow
+   ```
+
+On the PC running the game, use `http://localhost:5173/`. The Network address is for other devices.
 
 Or run `npm run play` in Windows itself and say yes when the firewall asks.
 
